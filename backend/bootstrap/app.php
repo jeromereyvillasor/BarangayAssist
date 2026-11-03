@@ -1,0 +1,77 @@
+<?php
+
+use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\EnsureUserHasRole;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Http\Request;
+use Illuminate\Session\TokenMismatchException;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        // Sanctum SPA authentication: requests from the React app (stateful
+        // domains) use the session cookie with CSRF protection.
+        $middleware->statefulApi();
+
+        $middleware->alias([
+            'role' => EnsureUserHasRole::class,
+            'active' => EnsureAccountIsActive::class,
+        ]);
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->shouldRenderJsonWhen(
+            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+        );
+
+        // Every API error uses the same envelope as successful responses:
+        //   { "success": false, "message": "...", "errors"?: { field: [messages] } }
+        $exceptions->render(function (Throwable $e, Request $request) {
+            if (! $request->is('api/*') && ! $request->expectsJson()) {
+                return null;
+            }
+
+            [$status, $message, $errors] = match (true) {
+                $e instanceof ValidationException => [422, 'Some fields need your attention.', $e->errors()],
+                $e instanceof AuthenticationException => [401, 'Authentication is required.', []],
+                $e instanceof AuthorizationException,
+                $e instanceof AccessDeniedHttpException => [403, 'You do not have permission to perform this action.', []],
+                $e instanceof ModelNotFoundException => [404, 'The requested resource was not found.', []],
+                $e instanceof NotFoundHttpException => [404, 'The requested endpoint does not exist.', []],
+                $e instanceof MethodNotAllowedHttpException => [405, 'This method is not allowed for the requested resource.', []],
+                $e instanceof TokenMismatchException => [419, 'Your session has expired. Refresh the page and try again.', []],
+                $e instanceof ThrottleRequestsException => [429, 'Too many attempts. Please wait and try again.', []],
+                $e instanceof HttpExceptionInterface => [$e->getStatusCode(), $e->getMessage() ?: 'The request could not be completed.', []],
+                default => [500, 'An unexpected server error occurred. Please try again later.', []],
+            };
+
+            // Internal details are logged by Laravel; they are shown only in local debug mode.
+            if ($status === 500 && config('app.debug') && app()->isLocal()) {
+                $message .= ' ['.$e::class.': '.$e->getMessage().']';
+            }
+
+            $payload = ['success' => false, 'message' => $message];
+            if ($errors !== []) {
+                $payload['errors'] = $errors;
+            }
+
+            $headers = $e instanceof HttpExceptionInterface ? $e->getHeaders() : [];
+
+            return response()->json($payload, $status, $headers);
+        });
+    })->create();

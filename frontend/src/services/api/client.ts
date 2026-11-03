@@ -2,13 +2,15 @@ import axios, { AxiosError } from 'axios'
 import type { ApiFailure, ApiSuccess } from '../../types/api'
 
 /**
- * Shared Axios instance. Requests go to /api on the same origin
- * (proxied to Laragon's Apache in development), with cookies included.
+ * Shared Axios instance. Requests go to /api on the same origin (proxied to
+ * the Laravel API in development) with cookies included. Axios sends Laravel's
+ * XSRF-TOKEN cookie back as the X-XSRF-TOKEN header for Sanctum CSRF protection.
  */
 export const api = axios.create({
   baseURL: '/api',
   withCredentials: true,
-  headers: { Accept: 'application/json' },
+  withXSRFToken: true,
+  headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
   timeout: 30000,
 })
 

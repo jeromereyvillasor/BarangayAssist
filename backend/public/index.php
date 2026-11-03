@@ -1,19 +1,20 @@
 <?php
 
-declare(strict_types=1);
+use Illuminate\Foundation\Application;
+use Illuminate\Http\Request;
 
-use App\Config\Env;
-use App\Core\Request;
-use App\Core\Router;
+define('LARAVEL_START', microtime(true));
 
-require dirname(__DIR__) . '/app/bootstrap.php';
+// Determine if the application is in maintenance mode...
+if (file_exists($maintenance = __DIR__.'/../storage/framework/maintenance.php')) {
+    require $maintenance;
+}
 
-header('X-Content-Type-Options: nosniff');
-header('X-Frame-Options: DENY');
-header('Referrer-Policy: same-origin');
-header('Cache-Control: no-store');
+// Register the Composer autoloader...
+require __DIR__.'/../vendor/autoload.php';
 
-$router = new Router();
-require BASE_PATH . '/routes/api.php';
+// Bootstrap Laravel and handle the request...
+/** @var Application $app */
+$app = require_once __DIR__.'/../bootstrap/app.php';
 
-$router->dispatch(Request::fromGlobals(rtrim(Env::get('APP_BASE_PATH', ''), '/')));
+$app->handleRequest(Request::capture());

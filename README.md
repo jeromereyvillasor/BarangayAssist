@@ -21,120 +21,160 @@ The AI component is advisory only. It never approves, rejects, assigns, or resol
 | Layer | Technology |
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, React Router, Zustand, Axios, React Hook Form, Zod, date-fns, Lucide React, Recharts |
-| Backend | Native PHP 8.2+ REST API with PDO (no framework) |
+| Backend | Laravel 13 REST API, Eloquent ORM, Laravel Sanctum (SPA cookie authentication) |
 | Database | MySQL 8 (InnoDB, utf8mb4), managed with phpMyAdmin |
-| Local environment | Laragon (Apache, MySQL, PHP) |
+| Local environment | Laragon (PHP 8.4, MySQL 8.4, Composer) |
 
-Node.js and Vite are used for frontend tooling only. All business logic and authorization run in PHP.
+React handles the user interface only. All business rules and authorization are enforced by Laravel.
 
 ## Repository layout
 
 ```
 Final_BarangayAssist/
-├── backend/                PHP REST API (web access blocked except public/)
+├── backend/                     Laravel 13 API
 │   ├── app/
-│   │   ├── Config/         Env loader, PDO connection
-│   │   ├── Core/           Router, Request, Response, exception handling
-│   │   ├── Controllers/    HTTP endpoints
-│   │   ├── Middleware/     Authentication / authorization (Phase 3)
-│   │   ├── Models/  Repositories/  Services/  Validators/  Helpers/
-│   │   └── bootstrap.php   Autoloader, environment, error handling
-│   ├── bin/create-admin.php  CLI to create the first administrator
-│   ├── database/           schema.sql, seed.sql
-│   ├── public/index.php    Front controller (the only web-accessible entry)
-│   ├── routes/api.php      Route table
-│   ├── storage/            uploads/ and logs/ (not web-accessible)
-│   └── .env.example
-├── frontend/               React + TypeScript + Vite application
-│   └── src/  components/ layouts/ pages/ routes/ services/ store/ hooks/ types/ utils/ styles/
-├── docs/                   API, database, and ERD documentation
+│   │   ├── Console/Commands/    barangayassist:create-admin
+│   │   ├── Http/Controllers/Api/
+│   │   ├── Http/Middleware/     role and active-account checks
+│   │   ├── Http/Requests/       form request validation (from Phase 3)
+│   │   ├── Http/Resources/      API response shapes
+│   │   ├── Models/              Eloquent models for every table
+│   │   ├── Policies/            record-level authorization (from Phase 3)
+│   │   ├── Services/            workflow logic (from Phase 4)
+│   │   └── Support/Database/    BaselineMigration
+│   ├── database/migrations/     the database schema (source of truth)
+│   ├── database/seeders/        roles, barangays, categories (idempotent)
+│   ├── routes/api.php
+│   └── tests/Feature/
+├── frontend/                    React + TypeScript + Vite application
+├── docs/                        API, database, and ERD documentation
 ├── README.md
 └── DEVELOPMENT_NOTES.md
 ```
 
 ## Requirements
 
-- Laragon with Apache, MySQL 8, and PHP 8.2 or later (`pdo_mysql` enabled)
+- Laragon with MySQL 8 and PHP 8.3 or later (the `pdo_mysql`, `mbstring`, `openssl`, `intl`, `fileinfo`, and `zip` extensions enabled)
+- Composer 2
 - Node.js 20 or later with npm
-- The project folder at `C:\laragon\www\Final_BarangayAssist`
 
 ## Setup
 
-### 1. Start Laragon
+### 1. Start MySQL
 
-Open Laragon and click **Start All**, so that Apache and MySQL are running.
+Open Laragon and click **Start All**. The default Laragon MySQL account is `root` with an empty password on port 3306.
 
-### 2. Create the database
+### 2. Create the database (new computers only)
 
-**phpMyAdmin**
-1. Open `http://localhost/phpmyadmin`.
-2. Go to the **Import** tab, choose `backend/database/schema.sql`, and click **Import**. This creates `barangayassist_db`. If the database already exists, the script drops it and recreates it.
-3. Select `barangayassist_db`, open **Import** again, and import `backend/database/seed.sql`.
-
-**Command line (Laragon Terminal)**
-```bash
-mysql -u root < backend/database/schema.sql
-mysql -u root < backend/database/seed.sql
-```
-
-### 3. Configure the backend
+If `barangayassist_db` does not exist yet, create it in phpMyAdmin (`http://localhost/phpmyadmin` → **New** → name `barangayassist_db`, collation `utf8mb4_unicode_ci`), or run:
 
 ```bash
-cp backend/.env.example backend/.env
+mysql -u root -e "CREATE DATABASE barangayassist_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 ```
 
-Edit `backend/.env` if your MySQL credentials differ from Laragon's defaults (`root`, empty password). `APP_BASE_PATH` must match the URL path of `backend/public` (default `/Final_BarangayAssist/backend/public`).
-
-### 4. Create the first administrator
-
-No default accounts or passwords are shipped. Create one with:
+### 3. Configure and install the backend
 
 ```bash
-php backend/bin/create-admin.php "Full Name" your.email@example.com
+cd backend
+composer install
+cp .env.example .env
+php artisan key:generate
 ```
 
-The script asks for a password of at least 12 characters and stores it with `password_hash()`.
+Check the `DB_*` values in `backend/.env` against your MySQL settings.
 
-### 5. Verify the API
-
-Open `http://localhost/Final_BarangayAssist/backend/public/api/health`. The expected response is:
-
-```json
-{"success":true,"data":{"api":"ok","database":"connected","time":"..."}}
-```
-
-### 6. Run the frontend
+### 4. Run migrations and seeders
 
 ```bash
+php artisan migrate
+php artisan db:seed
+php artisan migrate:status
+```
+
+Both commands are safe to run again. Seeders never duplicate barangays or categories and never overwrite changes an administrator has made.
+
+### 5. Create the first administrator
+
+No default accounts or passwords exist. Create one with:
+
+```bash
+php artisan barangayassist:create-admin
+```
+
+You will be asked for a name, an email address, and a password of at least 12 characters, entered twice.
+
+### 6. Start the servers
+
+Open two terminals:
+
+```bash
+# Terminal 1: Laravel API on http://127.0.0.1:8000
+cd backend
+php artisan serve
+
+# Terminal 2: React app on http://localhost:5173
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. The Vite dev server proxies `/api/*` to Laragon's Apache, so the browser talks to a single origin. To change the target, edit `API_TARGET` in `frontend/vite.config.ts`.
+Open `http://localhost:5173`. The Vite dev server forwards `/api/*` and `/sanctum/*` to `http://127.0.0.1:8000`, so the browser talks to one address and Sanctum's session cookies work.
 
-Other commands:
+To check the API directly, open `http://127.0.0.1:8000/api/health`. The expected response is `{"success":true,"data":{"api":"ok","database":"connected",...}}`.
 
-| Command | Purpose |
+| URL | Purpose |
 |---|---|
-| `npm run build` | Type-check and produce a production build in `frontend/dist` |
-| `npm run lint` | Lint with oxlint |
-| `npm run preview` | Serve the production build locally |
+| http://localhost:5173 | React application |
+| http://127.0.0.1:8000 | Laravel API (`php artisan serve`) |
+| http://localhost/phpmyadmin | Database administration |
 
-While `npm run dev` is running, `http://localhost:5173/design-system` shows the shared design tokens and components.
+## Database workflow
+
+Every database change goes through Laravel migrations:
+
+1. `php artisan make:migration add_example_to_concerns_table`
+2. Define the change in `up()` and how to undo it in `down()`.
+3. `php artisan migrate`
+4. Create or update the Eloquent model in `app/Models`.
+5. For initial data, use `php artisan make:seeder`, write it idempotently (`firstOrCreate` / `updateOrCreate`), and run `php artisan db:seed`.
+6. Verify the change in phpMyAdmin.
+7. If needed, undo the most recent batch with `php artisan migrate:rollback`.
+
+**Never run `migrate:fresh`, `migrate:refresh`, or `db:wipe` on `barangayassist_db`.** These commands delete every table and record.
+
+The 17 `2026_11_03_1000xx` migrations are baseline migrations. They recreate the schema on a new database and are skipped where the tables already exist. They are deliberately not reversible, so `migrate:rollback` can never drop tables that hold records.
+
+## Tests
+
+```bash
+cd backend
+php artisan test
+```
+
+Tests run against an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`.
+
+Frontend checks:
+
+```bash
+cd frontend
+npm run build
+npm run lint
+```
 
 ## Environment variables (`backend/.env`)
 
 | Key | Purpose |
 |---|---|
-| `APP_ENV`, `APP_DEBUG` | `APP_DEBUG=true` adds exception details to 500 responses, and only when `APP_ENV=local`. Keep it `false` everywhere else. |
-| `APP_TIMEZONE` | Defaults to `Asia/Manila` |
-| `APP_BASE_PATH` | URL path where `backend/public` is served |
-| `DB_*` | MySQL connection |
-| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS` | AI classification service (Phase 5). The key is read only by PHP and is never sent to the browser. |
-| `UPLOAD_MAX_BYTES` | Maximum size of an uploaded attachment |
+| `APP_URL`, `FRONTEND_URL` | `http://127.0.0.1:8000` and `http://localhost:5173` |
+| `APP_TIMEZONE` | `Asia/Manila` |
+| `APP_DEBUG` | `true` only on a local development machine |
+| `DB_*` | MySQL connection (`barangayassist_db`) |
+| `SANCTUM_STATEFUL_DOMAINS` | Frontend origins allowed to use cookie authentication |
+| `SESSION_DRIVER` | `database` (the `sessions` table) |
+| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS` | AI classification service (Phase 5). The key is read only by Laravel and is never sent to the browser. |
+| `UPLOAD_MAX_KB` | Maximum attachment size |
 
-`backend/.env` is listed in `.gitignore` and must never be committed.
+`backend/.env` is git-ignored and must never be committed. `backend/.htaccess` blocks Laragon's Apache from serving any file in the Laravel project.
 
 ## Documentation
 

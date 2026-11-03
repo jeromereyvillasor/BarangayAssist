@@ -2,9 +2,11 @@
 
 - **Database:** `barangayassist_db`
 - **Engine:** MySQL 8, InnoDB, `utf8mb4_unicode_ci`
-- **Source files:** `backend/database/schema.sql` (authoritative column definitions) and `backend/database/seed.sql`
+- **Schema source of truth:** the Laravel migrations in `backend/database/migrations/`. The 17 application tables are defined in the `2026_11_03_1000xx` baseline migrations.
+- **Initial data:** the idempotent seeders in `backend/database/seeders/` (`RoleSeeder`, `BarangaySeeder`, `ConcernCategorySeeder`).
+- **Models:** `backend/app/Models/`. There is one Eloquent model per application table, with the relationships described below.
 
-The first 13 tables follow the documented ERD (Figure 3.1). Tables marked *supporting* were added for configuration, security, or integrity; DEVELOPMENT_NOTES.md explains why each was added.
+The first 13 tables follow the documented ERD (Figure 3.1). Tables marked *supporting* were added for configuration, security, or integrity; DEVELOPMENT_NOTES.md explains why each was added. Laravel's framework tables are listed at the end.
 
 ## Tables
 
@@ -167,3 +169,15 @@ Per-prefix, per-year counters for reference numbers.
 - Configuration records (barangays, offices, categories, personnel) use `ON DELETE RESTRICT` and are deactivated through `status` rather than deleted, so historical submissions stay valid.
 - Child records of a concern or event request (attachments, AI results, assignments, history) cascade on delete. The application does not expose deletion of submissions.
 - Users referenced as reviewers or confirmers cannot be deleted (`RESTRICT`); accounts are deactivated instead.
+
+## Laravel framework tables
+
+These tables are created by Laravel and Sanctum migrations. They hold no application records.
+
+| Table | Purpose |
+|---|---|
+| `migrations` | Records which migrations have run (`php artisan migrate:status`) |
+| `sessions` | Sanctum SPA session storage (`SESSION_DRIVER=database`). `user_id` refers to `users.user_id`, with no foreign key constraint (Laravel default). |
+| `cache`, `cache_locks` | Cache store, also used by Laravel's rate limiter |
+| `jobs`, `job_batches`, `failed_jobs` | Queue tables (database queue driver) |
+| `personal_access_tokens` | Sanctum API tokens. Installed by Sanctum but unused, because the SPA uses cookie authentication. |

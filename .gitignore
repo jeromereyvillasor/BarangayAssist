@@ -1,11 +1,9 @@
 # Secrets and local configuration
+# (backend/.gitignore also covers .env, vendor/, and storage/ contents)
 backend/.env
 
-# Runtime data (keep the folders, ignore contents)
-backend/storage/uploads/*
-!backend/storage/uploads/.gitkeep
-backend/storage/logs/*
-!backend/storage/logs/.gitkeep
+# Leftover empty folder from the Laravel migration, if still present
+backend-laravel/
 
 # OS / editor
 .DS_Store

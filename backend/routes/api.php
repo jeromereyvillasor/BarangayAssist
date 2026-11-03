@@ -1,15 +1,20 @@
 <?php
 
-declare(strict_types=1);
-
-use App\Controllers\HealthController;
-use App\Controllers\PublicLookupController;
-
-/** @var App\Core\Router $router */
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\HealthController;
+use App\Http\Controllers\Api\PublicLookupController;
+use Illuminate\Support\Facades\Route;
 
 // System
-$router->get('/api/health', [HealthController::class, 'show']);
+Route::get('/health', HealthController::class);
 
 // Public reference data used by resident submission forms
-$router->get('/api/public/barangays', [PublicLookupController::class, 'barangays']);
-$router->get('/api/public/categories', [PublicLookupController::class, 'categories']);
+Route::prefix('public')->controller(PublicLookupController::class)->group(function () {
+    Route::get('/barangays', 'barangays');
+    Route::get('/categories', 'categories');
+});
+
+// Authenticated (Sanctum session cookie)
+Route::middleware(['auth:sanctum', 'active'])->group(function () {
+    Route::get('/auth/me', [AuthController::class, 'me']);
+});

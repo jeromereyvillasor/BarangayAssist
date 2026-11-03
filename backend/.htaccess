@@ -1,4 +1,4 @@
-# The backend folder sits inside Apache's document root under Laragon.
-# Deny direct web access to everything (app code, .env, storage, SQL files).
-# Only backend/public/ re-enables access through its own .htaccess.
+# Laragon's Apache serves all of C:\laragon\www, which includes this Laravel
+# project. Deny every direct web request so .env, storage/, vendor/ and source
+# files can never be downloaded. The API is served by `php artisan serve`.
 Require all denied
