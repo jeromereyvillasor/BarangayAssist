@@ -1,0 +1,18 @@
+# Secrets and local configuration
+backend/.env
+
+# Runtime data (keep the folders, ignore contents)
+backend/storage/uploads/*
+!backend/storage/uploads/.gitkeep
+backend/storage/logs/*
+!backend/storage/logs/.gitkeep
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# Local database backups
+database-backups/

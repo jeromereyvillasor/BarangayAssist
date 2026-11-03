@@ -1,0 +1,4 @@
+# The backend folder sits inside Apache's document root under Laragon.
+# Deny direct web access to everything (app code, .env, storage, SQL files).
+# Only backend/public/ re-enables access through its own .htaccess.
+Require all denied
