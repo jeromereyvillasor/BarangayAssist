@@ -1,9 +1,14 @@
 import { createBrowserRouter, RouterProvider, type RouteObject } from 'react-router-dom'
 import { PublicLayout } from '../layouts/PublicLayout'
+import { StaffLayout } from '../layouts/StaffLayout'
+import { LoginPage } from '../pages/auth/LoginPage'
+import { DashboardPage } from '../pages/personnel/DashboardPage'
 import { DesignSystemPage } from '../pages/public/DesignSystemPage'
 import { LandingPage } from '../pages/public/LandingPage'
 import { ModulePendingPage } from '../pages/public/ModulePendingPage'
 import { NotFoundPage } from '../pages/public/NotFoundPage'
+import { STAFF_ROLES } from '../types/auth'
+import { ProtectedRoute } from './ProtectedRoute'
 
 const publicRoutes: RouteObject[] = [
   { index: true, element: <LandingPage /> },
@@ -23,15 +28,25 @@ const publicRoutes: RouteObject[] = [
     path: 'event-requests/track',
     element: <ModulePendingPage title="Track an Event Request" description="Check the status and recorded decision of an event request." phase="Phase 7 (Event Request Management)" />,
   },
-  {
-    path: 'login',
-    element: <ModulePendingPage title="Staff Login" description="Sign-in for authorized LGU and barangay personnel." phase="Phase 3 (Authentication and Core Backend)" />,
-  },
+  { path: 'login', element: <LoginPage /> },
   ...(import.meta.env.DEV ? [{ path: 'design-system', element: <DesignSystemPage /> }] : []),
   { path: '*', element: <NotFoundPage /> },
 ]
 
-const router = createBrowserRouter([{ path: '/', element: <PublicLayout />, children: publicRoutes }])
+const staffRoutes: RouteObject[] = [{ index: true, element: <DashboardPage /> }]
+
+const router = createBrowserRouter([
+  { path: '/', element: <PublicLayout />, children: publicRoutes },
+  {
+    path: '/staff',
+    element: (
+      <ProtectedRoute roles={STAFF_ROLES}>
+        <StaffLayout />
+      </ProtectedRoute>
+    ),
+    children: staffRoutes,
+  },
+])
 
 export function AppRouter() {
   return <RouterProvider router={router} />

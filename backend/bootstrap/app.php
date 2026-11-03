@@ -39,9 +39,19 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
 
+        // Keep a specific, intentionally written 403 message (e.g. "This account is not
+        // active."); fall back to a generic one for framework defaults.
+        $authorizationMessage = static function (Throwable $e): string {
+            $message = $e->getMessage();
+
+            return ($message === '' || $message === 'This action is unauthorized.')
+                ? 'You do not have permission to perform this action.'
+                : $message;
+        };
+
         // Every API error uses the same envelope as successful responses:
         //   { "success": false, "message": "...", "errors"?: { field: [messages] } }
-        $exceptions->render(function (Throwable $e, Request $request) {
+        $exceptions->render(function (Throwable $e, Request $request) use ($authorizationMessage) {
             if (! $request->is('api/*') && ! $request->expectsJson()) {
                 return null;
             }
@@ -50,11 +60,12 @@ return Application::configure(basePath: dirname(__DIR__))
                 $e instanceof ValidationException => [422, 'Some fields need your attention.', $e->errors()],
                 $e instanceof AuthenticationException => [401, 'Authentication is required.', []],
                 $e instanceof AuthorizationException,
-                $e instanceof AccessDeniedHttpException => [403, 'You do not have permission to perform this action.', []],
+                $e instanceof AccessDeniedHttpException => [403, $authorizationMessage($e), []],
                 $e instanceof ModelNotFoundException => [404, 'The requested resource was not found.', []],
                 $e instanceof NotFoundHttpException => [404, 'The requested endpoint does not exist.', []],
                 $e instanceof MethodNotAllowedHttpException => [405, 'This method is not allowed for the requested resource.', []],
-                $e instanceof TokenMismatchException => [419, 'Your session has expired. Refresh the page and try again.', []],
+                $e instanceof TokenMismatchException,
+                $e instanceof HttpExceptionInterface && $e->getStatusCode() === 419 => [419, 'Your session has expired. Refresh the page and try again.', []],
                 $e instanceof ThrottleRequestsException => [429, 'Too many attempts. Please wait and try again.', []],
                 $e instanceof HttpExceptionInterface => [$e->getStatusCode(), $e->getMessage() ?: 'The request could not be completed.', []],
                 default => [500, 'An unexpected server error occurred. Please try again later.', []],

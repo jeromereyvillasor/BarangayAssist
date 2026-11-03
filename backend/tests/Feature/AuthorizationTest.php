@@ -47,14 +47,18 @@ class AuthorizationTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->create(['account_status' => 'inactive']));
 
-        $this->getJson('/api/auth/me')->assertForbidden()->assertJsonPath('success', false);
+        $this->getJson('/api/auth/me')
+            ->assertForbidden()
+            ->assertExactJson(['success' => false, 'message' => 'This account is not active.']);
     }
 
     public function test_role_middleware_blocks_other_roles(): void
     {
         Sanctum::actingAs(User::factory()->role(Role::ASSIGNED_PERSONNEL)->create());
 
-        $this->getJson('/api/_test/admin-only')->assertForbidden();
+        $this->getJson('/api/_test/admin-only')
+            ->assertForbidden()
+            ->assertExactJson(['success' => false, 'message' => 'You do not have permission to perform this action.']);
     }
 
     public function test_role_middleware_allows_matching_role(): void

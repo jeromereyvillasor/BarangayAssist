@@ -12,9 +12,9 @@ BarangayAssist uses **Laravel Sanctum SPA (cookie) authentication**.
 2. Later requests send the session cookie automatically. Axios copies `XSRF-TOKEN` into the `X-XSRF-TOKEN` header, because `withXSRFToken` is enabled in `frontend/src/services/api/client.ts`.
 3. Protected routes use the `auth:sanctum` and `active` middleware. Role-restricted routes add `role:<role_key,...>`.
 
-Role keys: `administrator`, `authorized_personnel`, `assigned_personnel`, `resident`.
+Role keys: `administrator`, `authorized_personnel`, `assigned_personnel`, `resident`. Only the first three may use the staff sign-in.
 
-Login and logout endpoints are scheduled for Phase 3.
+Cookie authentication only works for requests from the configured frontend origins (`SANCTUM_STATEFUL_DOMAINS`). A sign-in request from any other origin receives `400`.
 
 ## Response envelope
 
@@ -88,6 +88,41 @@ Authentication: none. Returns active concern categories sorted by name.
 #### `GET /sanctum/csrf-cookie`
 Provided by Sanctum. Returns `204` and sets the CSRF and session cookies.
 
+#### `POST /api/auth/login`
+Authentication: none. Requires the CSRF cookie and the `X-XSRF-TOKEN` header.
+
+**Request body:**
+
+```json
+{ "email": "juan@example.gov.ph", "password": "••••••••••••" }
+```
+
+The email is trimmed and lower-cased before it is checked.
+
+**Success:** `200`, with the same body as `GET /api/auth/me`. The session ID is regenerated, `users.last_login_at` is updated, and a successful row is written to `login_attempts`.
+
+| Status | When | Message |
+|---|---|---|
+| 422 | A field is missing or invalid | Field errors under `errors.email` / `errors.password` |
+| 422 | The email is unknown or the password is wrong | `errors.email`: "The email address or password is incorrect." (the same message in both cases) |
+| 403 | The password is correct but the account is inactive or locked | "This account is not active. Contact the LGU administrator." |
+| 403 | The password is correct but the role is not a staff role | "This sign-in is for authorized LGU and barangay personnel only." |
+| 429 | 5 failed attempts for the same email and IP within 60 s | "Too many sign-in attempts. Try again in N seconds." plus a `Retry-After` header |
+| 429 | More than 20 sign-in requests from one IP per minute | `throttle:login` limiter |
+| 400 | The request did not come from a configured frontend origin | "Sign-in is only available from the BarangayAssist web application." |
+| 419 | The CSRF token is missing or expired | The frontend refreshes the CSRF cookie and retries once |
+
+Every attempt, successful or not, is recorded in `login_attempts` with the email, IP, and outcome.
+
+#### `POST /api/auth/logout`
+Authentication: Sanctum session. Ends the session, invalidates it, and rotates the CSRF token.
+
+```json
+{ "data": { "signed_out": true }, "success": true }
+```
+
+Errors: `401` when not signed in.
+
 #### `GET /api/auth/me`
 Authentication: Sanctum session and an active account. Returns the signed-in user. The password hash is never included.
 
@@ -98,14 +133,40 @@ Authentication: Sanctum session and an active account. Returns the signed-in use
     "full_name": "Juan Dela Cruz",
     "email": "juan@example.gov.ph",
     "account_status": "active",
+    "last_login_at": "2026-11-03T23:21:50+08:00",
     "role": { "role_key": "administrator", "role_name": "LGU Administrator" }
   },
   "success": true
 }
 ```
 
-Errors: `401` when not signed in; `403` when the account is inactive or locked.
+Errors: `401` when not signed in; `403` ("This account is not active.") when the account was deactivated after sign-in.
+
+### Staff workspace
+
+#### `GET /api/staff/overview`
+Authentication: Sanctum session, an active account, and the `administrator`, `authorized_personnel`, or `assigned_personnel` role. Returns real counts, scoped by role:
+
+| Role | `scope` | `concerns` | `event_requests` | `configuration` |
+|---|---|---|---|---|
+| administrator | `all` | all concerns by status | all requests by status | readiness counts |
+| authorized_personnel | `all` | all concerns by status | all requests by status | `null` |
+| assigned_personnel | `assigned` | only concerns currently assigned to them | `null` | `null` |
+
+```json
+{
+  "success": true,
+  "data": {
+    "scope": "all",
+    "concerns": { "total": 0, "by_status": { "submitted": 0, "for_review": 0, "assigned": 0, "in_progress": 0, "resolved": 0 } },
+    "event_requests": { "total": 0, "by_status": { "submitted": 0, "for_review": 0, "for_revision": 0, "approved": 0, "rejected": 0 } },
+    "configuration": { "barangays": 36, "categories": 5, "offices": 0, "personnel": 0, "routing_destinations": 0, "staff_accounts": 1 }
+  }
+}
+```
+
+Errors: `401` when not signed in; `403` for other roles.
 
 ## Planned (not yet implemented)
 
-Login and logout (Phase 3), concerns and tracking (Phase 4), AI classification and review (Phase 5), configuration and assignment (Phase 6), event requests (Phase 7), and reports (Phase 8) will be documented here as they are built.
+Concerns and tracking (Phase 4), AI classification and review (Phase 5), configuration and assignment (Phase 6), event requests (Phase 7), and reports (Phase 8) will be documented here as they are built.

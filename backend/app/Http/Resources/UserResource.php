@@ -16,6 +16,7 @@ class UserResource extends JsonResource
             'full_name' => $this->full_name,
             'email' => $this->email,
             'account_status' => $this->account_status,
+            'last_login_at' => $this->last_login_at?->toAtomString(),
             'role' => [
                 'role_key' => $this->role?->role_key,
                 'role_name' => $this->role?->role_name,

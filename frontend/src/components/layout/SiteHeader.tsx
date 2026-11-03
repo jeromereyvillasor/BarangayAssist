@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { ButtonLink } from '../common/Button'
 import { Container } from '../common/Container'
+import { useAuthStore } from '../../store/authStore'
 import { cn } from '../../utils/cn'
 import { BrandMark } from './BrandMark'
 
@@ -19,6 +20,8 @@ const navLinkClass = 'text-sm font-medium text-ink no-underline hover:text-brand
 export function SiteHeader() {
   const [open, setOpen] = useState(false)
   const location = useLocation()
+  const signedIn = useAuthStore((s) => s.status === 'authenticated')
+  const staffLink = signedIn ? { to: '/staff', label: 'Staff Dashboard' } : { to: '/login', label: 'Staff Login' }
 
   return (
     <header className="border-b border-line bg-surface">
@@ -44,8 +47,8 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 lg:flex">
-          <ButtonLink to="/login" variant="secondary" size="sm">
-            Staff Login
+          <ButtonLink to={staffLink.to} variant="secondary" size="sm">
+            {staffLink.label}
           </ButtonLink>
         </div>
 
@@ -77,8 +80,8 @@ export function SiteHeader() {
                 {link.label}
               </Link>
             ))}
-            <Link to="/login" className="border-t border-line py-3 text-[15px] font-medium text-brand no-underline">
-              Staff Login
+            <Link to={staffLink.to} className="border-t border-line py-3 text-[15px] font-medium text-brand no-underline">
+              {staffLink.label}
             </Link>
           </Container>
         </nav>

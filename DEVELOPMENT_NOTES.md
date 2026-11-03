@@ -7,8 +7,8 @@ The source of truth for requirements is the revised research documentation (`Bar
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Requirements review and project foundation | **Complete** (moved to Laravel on 2026-11-03, see below) |
-| 2 | UI/UX design system and public landing page | **Partially complete.** Tokens, core components, and the landing page are done. The authenticated dashboard layout is pending. |
-| 3 | Database and core backend (authentication, authorization) | Schema, migrations, seeders, Sanctum, and role middleware are done. Login, logout, rate limiting, and policies are pending. |
+| 2 | UI/UX design system and public landing page | **Complete.** Tokens, core components, landing page, and the staff workspace layout. |
+| 3 | Database and core backend (authentication, authorization) | **Complete** (2026-11-03). Sanctum cookie sign-in, logout, current user, rate limiting, attempt logging, role-protected routes, the Staff Login page, and the staff dashboard. Record-level policies arrive with the first record endpoints (Phase 4). |
 | 4 | Concern management (submission, reference numbers, tracking) | Pending |
 | 5 | AI integration and the human review screen | Pending |
 | 6 | Routing, assignment, and configuration modules | Pending |
@@ -38,6 +38,28 @@ The project owner made Laravel the official backend framework, replacing the ori
 12. **Old files removed.** The native PHP backend files and `schema.sql` / `seed.sql` were removed; they remain in git history.
 
 **Rule for the live database:** never run `migrate:fresh`, `migrate:refresh`, `db:wipe`, `DROP DATABASE`, or `TRUNCATE`.
+
+## Phase 3 — authentication and core backend (2026-11-03)
+
+**No schema change was needed.** `login_attempts` (email, IP, succeeded, attempted_at) and `users.last_login_at` already existed.
+
+- **Backend**
+  - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/staff/overview`, protected by `auth:sanctum`, `active`, and `role:` middleware.
+  - `LoginRequest` validates the input. `AuthService` handles the credential check, a timing-equalised check for unknown emails, the account status and role gates, session regeneration, `last_login_at`, and attempt logging.
+  - Rate limits: 5 failures per email + IP per 60 s (in `AuthService`), plus 20 requests per IP per minute (`throttle:login`).
+  - `StaffOverviewService` returns real counts scoped by role.
+- **Error format fix.** Specific 403 messages ("This account is not active.") are now preserved; framework-default messages still fall back to a generic one. CSRF failures (419) now return a readable message.
+- **Frontend**
+  - The Staff Login page uses React Hook Form and Zod. It maps server field errors onto the form, shows account-status and rate-limit messages, and only redirects to `/staff…` paths.
+  - The auth store (Zustand) checks the session once. The Axios client fetches the CSRF cookie, retries once on 419, and reports 401s to the store.
+  - `ProtectedRoute` handles loading, error, sign-in redirect, and role-denied states.
+  - `StaffLayout` has a sidebar on desktop and a menu on mobile, and lists only the modules that exist.
+  - The dashboard shows real counts with honest empty states, and a configuration-readiness table for administrators.
+- **Verification**
+  - `php artisan test`: 32 tests, 130 assertions, all pass.
+  - Real HTTP flow, tested against a temporary instance on a scratch SQLite database (not `barangayassist_db`): CSRF → wrong password 422 → sign-in 200 → me / overview 200 → logout → me 401 → 5 failures → 429 with `Retry-After`.
+  - Against the running servers: 401 / 419 / 422 / 204 responses checked, with no `login_attempts` rows written.
+  - Login page rendered at 1440px and 600px; `/staff` redirects to sign-in when signed out.
 
 ## Phase 1 — foundation (2026-11-03)
 
@@ -98,7 +120,9 @@ The project owner made Laravel the official backend framework, replacing the ori
 - **Scratch database.** `barangayassist_db_verify` was created to prove the migrations match. It is not used by the application. Delete it in phpMyAdmin whenever convenient; the migration rules prohibit Claude from dropping databases.
 - **Narrow-width screenshots.** Headless Edge enforces a minimum window width of about 500px, so screenshots below that appear cut off. A 600px render was verified; phone widths will be checked in device emulation during Phase 9.
 - **Fonts.** The Inter font loads from Google Fonts, with a system sans-serif fallback when offline.
-- **Placeholder routes.** `/concerns/submit`, `/concerns/track`, `/event-requests/submit`, `/event-requests/track`, and `/login` show a clearly labelled "module not yet available" page.
+- **Placeholder routes.** `/concerns/submit`, `/concerns/track`, `/event-requests/submit`, and `/event-requests/track` show a clearly labelled "module not yet available" page.
+- **Bundle size.** The production JS bundle is 532 kB (168 kB gzipped), just over Vite's 500 kB advisory. Route-level code splitting should be added once the staff modules grow.
+- **The dashboard was not rendered visually** with a real signed-in session. Its API is covered by the tests and the HTTP checks above; the page itself needs checking in the browser after the first real sign-in.
 
 ## API changes
 

@@ -36,11 +36,11 @@ Final_BarangayAssist/
 │   │   ├── Console/Commands/    barangayassist:create-admin
 │   │   ├── Http/Controllers/Api/
 │   │   ├── Http/Middleware/     role and active-account checks
-│   │   ├── Http/Requests/       form request validation (from Phase 3)
+│   │   ├── Http/Requests/       form request validation (Auth/LoginRequest)
 │   │   ├── Http/Resources/      API response shapes
 │   │   ├── Models/              Eloquent models for every table
-│   │   ├── Policies/            record-level authorization (from Phase 3)
-│   │   ├── Services/            workflow logic (from Phase 4)
+│   │   ├── Policies/            record-level authorization (not created yet; Phase 4)
+│   │   ├── Services/            AuthService, StaffOverviewService
 │   │   └── Support/Database/    BaselineMigration
 │   ├── database/migrations/     the database schema (source of truth)
 │   ├── database/seeders/        roles, barangays, categories (idempotent)

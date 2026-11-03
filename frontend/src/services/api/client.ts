@@ -1,4 +1,4 @@
-import axios, { AxiosError } from 'axios'
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { ApiFailure, ApiSuccess } from '../../types/api'
 
 /**
@@ -12,6 +12,38 @@ export const api = axios.create({
   withXSRFToken: true,
   headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
   timeout: 30000,
+})
+
+/** Asks Laravel to set the XSRF-TOKEN cookie. Required before the first state-changing request. */
+export async function ensureCsrfCookie(): Promise<void> {
+  await api.get('/sanctum/csrf-cookie', { baseURL: '' })
+}
+
+let unauthorizedHandler: (() => void) | null = null
+
+/** Lets the auth store react when the server reports that the session has ended. */
+export function setUnauthorizedHandler(handler: () => void): void {
+  unauthorizedHandler = handler
+}
+
+api.interceptors.response.use(undefined, async (error: unknown) => {
+  if (!(error instanceof AxiosError) || !error.config) throw error
+  const config = error.config as InternalAxiosRequestConfig & { _csrfRetried?: boolean }
+  const status = error.response?.status
+
+  // 419: the CSRF token is missing or expired. Refresh it and retry once.
+  if (status === 419 && !config._csrfRetried) {
+    config._csrfRetried = true
+    await ensureCsrfCookie()
+    return api.request(config)
+  }
+
+  // 401 on anything other than the session check or sign-in means the session ended.
+  if (status === 401 && !config.url?.startsWith('/auth/')) {
+    unauthorizedHandler?.()
+  }
+
+  throw error
 })
 
 /** Error with a user-presentable message and optional field errors from the API. */
@@ -45,6 +77,16 @@ export function toApiError(error: unknown): ApiError {
 export async function apiGet<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   try {
     const response = await api.get<ApiSuccess<T>>(url, { params })
+    return response.data.data
+  } catch (error) {
+    throw toApiError(error)
+  }
+}
+
+/** POST helper that unwraps the { success, data } envelope. */
+export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
+  try {
+    const response = await api.post<ApiSuccess<T>>(url, body)
     return response.data.data
   } catch (error) {
     throw toApiError(error)
