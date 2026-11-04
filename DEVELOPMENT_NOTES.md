@@ -173,6 +173,11 @@ The project owner made Laravel the official backend framework, replacing the ori
 
 ## Known issues / notes
 
+- **Fixed: "Route [login] not defined" on protected routes.** Found during manual security testing by opening `/api/staff/concerns/2/attachments/1` in an Incognito window.
+  - **Cause:** for any request that does not ask for JSON (a browser tab, an `<img>` tag, a client without an `Accept` header), Laravel's `Authenticate` middleware works out a redirect with `route('login')`. That route does not exist in this API, so a `RouteNotFoundException` turned every signed-out request on every `auth:sanctum` route into a 500 instead of a 401. Earlier tests used `getJson()` only and missed it.
+  - **Fix:** `redirectGuestsTo(fn () => null)` in `bootstrap/app.php` (the API never redirects guests), plus a JSON 401 for every `AuthenticationException`, whatever the path or `Accept` header. No login route was added, and attachment authorization is unchanged.
+  - **Tests:** `tests/Feature/ProtectedRouteResponseTest.php` finds every `auth:sanctum` route and checks four `Accept` styles for a JSON 401 with no redirect. `StaffConcernAccessTest` covers browser-style 401, 403, 200, and 404 for photos. Both fail on the old code.
+
 - **Brief exposure during the migration (resolved).** For about 15 minutes after the Laravel project was copied into `backend/`, Laragon's Apache served its files, including `.env`, before `backend/.htaccess` was added. `APP_KEY` was regenerated afterwards. No user data, sessions, or secrets other than the key existed at the time, and the database password is empty locally.
 - **Empty leftover folder.** `backend-laravel/` may still exist as an empty folder, because a Windows file handle (likely the editor's indexer) blocked its removal. It contains no files and is git-ignored. Delete it after closing VS Code.
 - **Scratch database (resolved).** `barangayassist_db_verify`, created to prove the migrations match, has since been removed by the project owner.

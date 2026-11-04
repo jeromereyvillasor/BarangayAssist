@@ -33,6 +33,13 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureUserHasRole::class,
             'active' => EnsureAccountIsActive::class,
         ]);
+
+        // This backend is a JSON API: it never redirects unauthenticated requests.
+        // Laravel's default calls route('login') for any request that does not ask
+        // for JSON (a browser tab, an <img> tag), and no such route exists here, so
+        // guests would get a 500. With no redirect, every unauthenticated request
+        // gets a JSON 401 and the React app sends the user to its own /login page.
+        $middleware->redirectGuestsTo(fn () => null);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
@@ -65,13 +72,18 @@ return Application::configure(basePath: dirname(__DIR__))
         // Every API error uses the same envelope as successful responses:
         //   { "success": false, "message": "...", "errors"?: { field: [messages] } }
         $exceptions->render(function (Throwable $e, Request $request) use ($authorizationMessage, $notFoundMessage) {
+            // Authentication failures are always answered with JSON 401, whatever the
+            // path or Accept header, so no code path can fall back to a login redirect.
+            if ($e instanceof AuthenticationException) {
+                return response()->json(['success' => false, 'message' => 'Authentication is required.'], 401);
+            }
+
             if (! $request->is('api/*') && ! $request->expectsJson()) {
                 return null;
             }
 
             [$status, $message, $errors] = match (true) {
                 $e instanceof ValidationException => [422, 'Some fields need your attention.', $e->errors()],
-                $e instanceof AuthenticationException => [401, 'Authentication is required.', []],
                 $e instanceof AuthorizationException,
                 $e instanceof AccessDeniedHttpException => [403, $authorizationMessage($e), []],
                 $e instanceof ModelNotFoundException => [404, 'The requested resource was not found.', []],

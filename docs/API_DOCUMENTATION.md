@@ -41,7 +41,7 @@ Paginated lists will also include `links` and `meta`.
 | Code | Meaning |
 |---|---|
 | 200 / 201 / 204 | Success / created / no content |
-| 401 | Authentication required |
+| 401 | Authentication required. Always JSON, for every `Accept` header (including a browser tab or an `<img>` tag); the API never redirects to a login page. |
 | 403 | Not permitted, or the account is inactive |
 | 404 | Resource or endpoint not found |
 | 405 | Method not allowed for this endpoint |

@@ -13,6 +13,7 @@ use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class StaffConcernAccessTest extends TestCase
@@ -203,6 +204,79 @@ class StaffConcernAccessTest extends TestCase
         $this->getJson($this->attachmentUrl($this->concern, $attachment))
             ->assertNotFound()
             ->assertJsonPath('message', 'The attachment file is not available.');
+    }
+
+    /**
+     * Browser-style requests (opening the URL in a tab, an <img> tag) do not ask for
+     * JSON. They must still get JSON 401/403, never a redirect to a login route.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function browserAcceptHeaderProvider(): array
+    {
+        return [
+            'page navigation' => ['text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'],
+            'image tag' => ['image/avif,image/webp,image/apng,image/*,*/*;q=0.8'],
+            'any' => ['*/*'],
+        ];
+    }
+
+    #[DataProvider('browserAcceptHeaderProvider')]
+    public function test_signed_out_browser_requests_for_a_photo_get_json_401(string $accept): void
+    {
+        $response = $this->withHeaders(['Accept' => $accept])
+            ->get($this->attachmentUrl($this->concern, Attachment::sole()))
+            ->assertUnauthorized()
+            ->assertExactJson(['success' => false, 'message' => 'Authentication is required.']);
+
+        $this->assertStringStartsWith('application/json', $response->headers->get('Content-Type'));
+        $this->assertNull($response->headers->get('Location'));
+    }
+
+    #[DataProvider('browserAcceptHeaderProvider')]
+    public function test_signed_in_staff_without_permission_get_json_403_for_a_photo(string $accept): void
+    {
+        $this->actingAsRole(Role::ASSIGNED_PERSONNEL); // not assigned to this concern
+
+        $this->withHeaders(['Accept' => $accept])
+            ->get($this->attachmentUrl($this->concern, Attachment::sole()))
+            ->assertForbidden()
+            ->assertExactJson(['success' => false, 'message' => 'You do not have permission to perform this action.']);
+    }
+
+    #[DataProvider('browserAcceptHeaderProvider')]
+    public function test_signed_in_non_staff_get_json_403_for_a_photo(string $accept): void
+    {
+        $this->actingAsRole(Role::RESIDENT);
+
+        $this->withHeaders(['Accept' => $accept])
+            ->get($this->attachmentUrl($this->concern, Attachment::sole()))
+            ->assertForbidden()
+            ->assertJsonPath('success', false);
+    }
+
+    #[DataProvider('browserAcceptHeaderProvider')]
+    public function test_permitted_staff_get_the_photo_from_a_browser_request(string $accept): void
+    {
+        $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
+        $attachment = Attachment::sole();
+
+        $response = $this->withHeaders(['Accept' => $accept])
+            ->get($this->attachmentUrl($this->concern, $attachment))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg');
+
+        $this->assertSame($this->uploadsDisk()->get($attachment->file_path), $response->streamedContent());
+    }
+
+    public function test_a_browser_request_for_another_concerns_photo_is_a_json_404(): void
+    {
+        $this->actingAsRole(Role::ADMINISTRATOR);
+
+        $this->withHeaders(['Accept' => 'text/html'])
+            ->get($this->attachmentUrl($this->otherConcern, Attachment::sole()))
+            ->assertNotFound()
+            ->assertJsonPath('success', false);
     }
 
     public function test_private_files_have_no_public_storage_route(): void
