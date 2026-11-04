@@ -79,18 +79,26 @@ The original, advisory AI output. Human review never overwrites it.
   - `suggested_personnel_id` → `personnel`
   - `reviewed_by` → `users`
 - **Columns:** `result_status` (`completed` / `failed` / `invalid`), `provider`, `model`, `suggested_route`, `confidence` (0–1), `explanation`, `error_message`, `reviewed_at`, `review_outcome` (`confirmed` / `modified`), `created_at`
+- **Use (Phase 6, no schema change):**
+  - One row per final analysis outcome; a concern may have up to 3 (re-analysis). The latest row is the current suggestion.
+  - The AI fills only `suggested_category_id`. `suggested_office_id`, `suggested_personnel_id`, and `suggested_route` (a readable copy of the destination at analysis time) come from the configured routing rules.
+  - `confidence` is kept for Phase 9 evaluation and is never sent to the browser. `explanation` holds the provider's short reason (at most 300 characters).
+  - `error_message` holds a short internal code only (for example `not_configured`, `timeout`, `category_not_allowed`), never provider output.
+  - Review sets only `reviewed_by`, `reviewed_at`, and `review_outcome`; `review_outcome` stays NULL when there was no usable suggestion.
 
 ### 10. `assignments`
 Human-confirmed assignments. A re-assignment adds a new row and sets `is_current = 0` on the previous one.
 - **PK:** `assignment_id`
 - **FK:** `concern_id` → `concerns`, `assigned_personnel_id` → `personnel`, `confirmed_by` → `users`
 - **Columns:** `remarks`, `is_current`, `assigned_at`
+- **Use (Phase 6):** the initial assignment is created only by a reviewer's confirmation, with `confirmed_by` set to that reviewer and the reviewer's remarks in `remarks`. One current assignment per concern is enforced in code under a row lock. Reassignment is Phase 8.
 
 ### 11. `concern_status_history`
 Every concern status change, progress note, and resolution note.
 - **PK:** `history_id`
 - **FK:** `concern_id` → `concerns`, `updated_by` → `users` (NULL for system entries)
 - **Columns:** `previous_status`, `new_status`, `remarks`, `is_resolution`, `is_public`, `updated_at`
+- **Use (Phase 6):** the system adds a public `submitted → for_review` entry after the first analysis outcome (or a reviewer does, when classifying first). Each review decision adds an internal entry (`is_public = 0`, `for_review → for_review`) that records the decision, whether it matched the AI suggestion, and the remarks. The initial assignment adds a public `for_review → assigned` entry. Public remarks use neutral interim wording.
 
 ### 12. `event_requests`
 Barangay event and activity requests. This table is independent of concerns and is never processed by AI.

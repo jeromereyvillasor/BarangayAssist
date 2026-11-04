@@ -3,6 +3,8 @@ import type {
   ConcernReceipt,
   ConcernSubmission,
   PublicConcern,
+  ReviewDecision,
+  RoutingOptions,
   StaffConcernDetail,
   StaffConcernFilters,
   StaffConcernListItem,
@@ -44,4 +46,13 @@ export const concernService = {
   },
 
   show: (concernId: number) => apiGet<StaffConcernDetail>(`/staff/concerns/${concernId}`),
+
+  routingOptions: (concernId: number, categoryId: number) =>
+    apiGet<RoutingOptions>(`/staff/concerns/${concernId}/routing-options`, { category_id: categoryId }),
+
+  /** Saves the reviewer's decision; with office and personnel it also makes the initial assignment. */
+  review: (concernId: number, decision: ReviewDecision) => apiPost<StaffConcernDetail>(`/staff/concerns/${concernId}/review`, decision),
+
+  /** Queues another AI analysis (only offered when the service is configured). */
+  requestAnalysis: (concernId: number) => apiPost<{ queued: boolean }>(`/staff/concerns/${concernId}/ai-analysis`),
 }

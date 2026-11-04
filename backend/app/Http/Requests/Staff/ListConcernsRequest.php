@@ -18,6 +18,8 @@ class ListConcernsRequest extends FormRequest
     {
         return [
             'status' => ['nullable', Rule::in(Concern::STATUSES)],
+            // Submitted or For Review: concerns still waiting for a human decision or assignment.
+            'awaiting_review' => ['nullable', 'boolean'],
             'barangay_id' => ['nullable', 'integer', 'exists:barangays,barangay_id'],
             'search' => ['nullable', 'string', 'max:40'],
             'from' => ['nullable', 'date_format:Y-m-d'],

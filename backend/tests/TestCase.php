@@ -6,6 +6,7 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -18,6 +19,8 @@ use RuntimeException;
  * - Storage: the private disks are replaced by a fresh directory under the
  *   system temp folder and deleted afterwards. (Storage::fake() would write
  *   inside backend/storage/framework/testing, which is avoided on purpose.)
+ * - Network: outgoing HTTP requests fail unless the test fakes them with
+ *   Http::fake(), so no test can reach an external AI service.
  */
 abstract class TestCase extends BaseTestCase
 {
@@ -32,6 +35,7 @@ abstract class TestCase extends BaseTestCase
 
         $this->guardAgainstRealDatabase();
         $this->isolateStorage();
+        Http::preventStrayRequests();
     }
 
     protected function tearDown(): void

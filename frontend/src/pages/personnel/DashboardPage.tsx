@@ -43,7 +43,7 @@ function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="mt-3 text-sm text-ink-muted">{children}</p>
 }
 
-function ConfigurationSection({ configuration }: { configuration: NonNullable<StaffOverview['configuration']> }) {
+function ConfigurationSection({ configuration, aiConfigured }: { configuration: NonNullable<StaffOverview['configuration']>; aiConfigured: boolean }) {
   const rows: Array<[string, number, string, string]> = [
     ['Barangays', configuration.barangays, 'Active barangays residents can select', '/staff/admin/barangays'],
     ['Concern categories', configuration.categories, 'Categories available for classification', '/staff/admin/categories'],
@@ -84,6 +84,17 @@ function ConfigurationSection({ configuration }: { configuration: NonNullable<St
           </tbody>
         </table>
       </div>
+      <p className="mt-4 max-w-3xl text-sm">
+        <span className="font-medium">AI service: </span>
+        {aiConfigured ? (
+          'configured.'
+        ) : (
+          <span className="text-ink-muted">
+            not configured. Concerns are not analysed automatically; authorized personnel classify them manually. External AI processing needs
+            LGU and Data Protection Officer approval first.
+          </span>
+        )}
+      </p>
     </Section>
   )
 }
@@ -93,6 +104,7 @@ export function DashboardPage() {
   const { data, error, loading, reload } = useAsync(staffService.overview)
 
   const assignedOnly = data?.scope === 'assigned'
+  const awaitingReview = data ? data.concerns.by_status.submitted + data.concerns.by_status.for_review : 0
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -131,7 +143,12 @@ export function DashboardPage() {
             {data.concerns.total === 0 ? (
               <EmptyNote>{assignedOnly ? 'No concerns are assigned to you.' : 'No citizen concerns have been submitted yet.'}</EmptyNote>
             ) : (
-              <p className="mt-4 text-sm">
+              <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                {!assignedOnly && awaitingReview > 0 && (
+                  <Link to="/staff/concerns?awaiting_review=1" className="font-medium">
+                    Review {awaitingReview} {awaitingReview === 1 ? 'concern' : 'concerns'} awaiting a decision
+                  </Link>
+                )}
                 <Link to="/staff/concerns" className="font-medium">
                   View {assignedOnly ? 'your assigned' : 'all'} concerns
                 </Link>
@@ -148,7 +165,7 @@ export function DashboardPage() {
             </Section>
           )}
 
-          {data.configuration && <ConfigurationSection configuration={data.configuration} />}
+          {data.configuration && <ConfigurationSection configuration={data.configuration} aiConfigured={data.ai_service_configured === true} />}
         </>
       )}
     </div>

@@ -10,8 +10,8 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 2 | UI/UX design system and public landing page | **Complete.** Tokens, core components, landing page, and the staff workspace layout. |
 | 3 | Database and core backend (authentication, authorization) | **Complete** (2026-11-03). Sanctum cookie sign-in, logout, current user, rate limiting, attempt logging, role-protected routes, the Staff Login page, and the staff dashboard. Record-level policies arrive with the first record endpoints (Phase 4). |
 | 4 | Concern management (submission, reference numbers, tracking) | **Complete** (2026-11-04). Public submission with an optional photo, random reference numbers, tracking with mobile-number verification, and read-only staff list/detail/photo access. |
-| 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Implemented, awaiting review** (2026-11-04). Administrator-only API and pages; no schema changes. |
-| 6 | AI-assisted classification, routing review, and human-confirmed assignment | Pending. Configuration was moved before AI because the AI may only recommend configured destinations. |
+| 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Complete** (2026-11-04, commit `087a6ad`). Administrator-only API and pages; no schema changes. |
+| 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Implemented, awaiting review** (2026-11-05). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
 | 7 | Event request management | Pending |
 | 8 | Status management and summary reports | Pending |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
@@ -38,6 +38,49 @@ The project owner made Laravel the official backend framework, replacing the ori
 12. **Old files removed.** The native PHP backend files and `schema.sql` / `seed.sql` were removed; they remain in git history.
 
 **Rule for the live database:** never run `migrate:fresh`, `migrate:refresh`, `db:wipe`, `DROP DATABASE`, or `TRUNCATE`.
+
+## Phase 6 — AI-assisted classification, review, and initial assignment (2026-11-05)
+
+**Scope** (research FRs "analyze the concern description", "produce a suggested concern category and a routing recommendation", "display the AI-generated category and routing recommendation", "confirm or modify ... before the concern is assigned"; Figure 3.9; methodology steps 3–4). **No schema change**: the existing `ai_classifications`, `concerns`, `assignments`, and `concern_status_history` columns cover the scope.
+
+**Project-owner decisions (D1–D12, C1–C11)**
+- **Provider deferred (D1, D8).** Only two classifiers exist: `UnconfiguredClassifier` (the default; every analysis is recorded as `failed` / `not_configured`) and `FakeClassifier` (bound only when `APP_ENV=testing` and `AI_PROVIDER=fake`, so fake suggestions can never reach the live database). No external AI service is called. External processing needs LGU/DPO approval, an approved privacy notice, and a review of the provider's retention and model-training terms.
+- **Category from the AI, destination from the rules.** The AI may only pick one of the active category IDs it is given (`ClassifierResponseValidator` rejects anything else as `invalid`). The office and personnel come from `RoutingConfigurationService`, so invented office or personnel IDs are impossible. With no applicable rule, no destination is suggested (D6).
+- **Data sent (D8):** the description, with phone numbers and email addresses removed and limited to 5,000 characters (`DescriptionSanitizer`), and the active categories. Never names, contact details, reference numbers, location, barangay, or photos. Names written inside a description cannot be removed reliably.
+- **Queued analysis (D2).** `ConcernSubmissionService` queues `ClassifyConcern` after the transaction commits; a queueing error is logged and never fails the submission. Temporary service errors are retried (`AI_MAX_ATTEMPTS`, default 2, backoff 15 s / 60 s); the final outcome is stored once. A job finds nothing to do once personnel have classified or assigned the concern.
+- **Status (D4).** After any final outcome, `submitted` → `for_review` with a neutral public remark. Reviewers can also work on `submitted` concerns when no worker runs (C1).
+- **Certainty (D5).** No numbers are shown. "Uncertain" means no category was returned or the confidence is below `AI_LOW_CERTAINTY_THRESHOLD` (0.6). Confidence is kept for Phase 9.
+- **Review (D3, D7, D9, C2–C4).** A category alone confirms the classification (revisable until assignment). A category with office and personnel also creates the initial assignment and moves the concern to `assigned`. Remarks are required when the decision differs from a usable suggestion and optional when there was none. Every decision adds an internal history entry.
+- **Assignment eligibility (C9).** The personnel record, its office, and its account must be active, the record must belong to the selected office, and the account role must be `authorized_personnel` or `assigned_personnel` (`Role::ASSIGNABLE_ROLES`). Personnel linked to an administrator account are not assignable; the Phase 5 routing list therefore shows such a default personnel as not usable.
+- **Visibility (D10, C8, C11).** Assigned Personnel see the suggestion read-only, without the provider or the reason it is missing. Nobody receives the confidence or the internal error code. Public tracking shows only the confirmed category and office and neutral history.
+- **Live data (D12, C6).** `barangayassist:classify-pending` only lists by default; `--queue` against the live database needs explicit approval. No queue worker was run against `barangayassist_db`.
+
+**Backend**
+- `app/Services/Ai/`: `Contracts/ConcernClassifier`, `ClassificationInput`, `ClassificationResult`, `ClassifierResponseValidator`, `DescriptionSanitizer`, `UnconfiguredClassifier`, `FakeClassifier`, `TransientClassifierException`. The binding is in `AppServiceProvider`.
+- `Services/Concerns/ConcernClassificationService` (analysis, destination lookup, storage, status change), `ConcernReviewService` (transaction, row lock, stale-suggestion check, comparison, assignment, history), `PublicHistoryWording`.
+- `Jobs/ClassifyConcern`, `Console/Commands/ClassifyPendingConcerns`.
+- `RoutingConfigurationService`: `isUsableDestination()`, `assignablePersonnel()`, `assignmentProblem()`; `usableDefaultPersonnel()` now applies the full eligibility check. It remains the only source of routing rules.
+- `ConcernPolicy::review` / `requestAnalysis`; `ReviewConcernRequest`; `ConcernReviewController` (`routing-options`, `review`, `ai-analysis`, the last limited to 10 per minute per user).
+- `AiRecommendationResource`; additions to `StaffConcernDetailResource`, `StaffConcernListResource`, the `awaiting_review` filter, and `ai_service_configured` in the overview.
+- `AiClassification::ERROR_GROUPS` maps internal codes to the general reasons shown to reviewers.
+
+**Frontend**
+- `components/concerns/AiRecommendationPanel` ("AI suggestion — Advisory only", uncertainty warning, plain unavailable messages, "Run analysis again" when allowed).
+- `components/concerns/ReviewDecisionForm` (category, optional initial assignment limited to configured destinations and assignable personnel, "Use AI suggestion", remarks required when the decision differs, confirmation dialog, 409 "Reload concern", the D6 notice with a Routing destinations link for administrators).
+- Concern detail: the AI suggestion and the final decision as separate sections, the assignment, and the match/change badge. Concern list: "AI suggestion" and "Confirmed" columns and an "awaiting review" filter. Dashboard: an awaiting-review link and the AI service line for administrators.
+
+**Queue worker: live development vs isolated testing**
+- **Live development** (`barangayassist_db`, `QUEUE_CONNECTION=database`): each new public submission adds one row to `jobs`. Nothing processes it until a worker runs (`php artisan queue:work`). With no provider configured, the worker records `failed` / `not_configured` and moves the concern to For Review. Concerns submitted before Phase 6 have no job; list them with `php artisan barangayassist:classify-pending`.
+- **Automated tests** use `QUEUE_CONNECTION=database` on in-memory SQLite and run the worker inside the test (`queue:work --stop-when-empty`). `TestCase` calls `Http::preventStrayRequests()`.
+- **Isolated HTTP script** `tests/Http/isolated-ai-review-flow.sh` uses scratch SQLite, `APP_ENV=testing`, `AI_PROVIDER=fake`, and a worker started only after artisan is confirmed to be connected to the scratch SQLite file.
+- **Deployment** needs a supervised `php artisan queue:work` process. Manual review keeps working without it.
+
+**Verification**
+- `php artisan test`: 239 tests, 2,043 assertions, all pass (73 new for Phase 6). Pint passes.
+- TypeScript, oxlint, and the production build pass. The main bundle is 587.80 kB (183.14 kB gzipped).
+- Isolated HTTP scripts: Phase 6 57/57, Phase 4 26/26, Phase 5 47/47. The Phase 4 and 5 scripts needed no change.
+- Isolated browser check (Vite and Laravel on scratch SQLite with the fake classifier): 21/21, including no horizontal scroll at 390 px.
+- `barangayassist_db` (`CHECKSUM TABLE` and row counts for every table) and `backend/storage` (file hashes) were identical before and after.
 
 ## Phase 5 — administrative configuration (2026-11-04)
 
@@ -227,7 +270,9 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 - The event types, the required event request fields, and when supporting documents are mandatory.
 - The tracking verification factor. The current plan is reference number plus the contact number used at submission.
 - Whether residents may optionally create accounts.
-- The AI provider and model selection.
+- The AI provider and model selection, and approval of external AI processing by the LGU and its Data Protection Officer (RA 10173), including the privacy notice wording on the public form and the provider's retention and model-training terms.
+- The interim public history wording: "Your concern is now under review." and "Your concern has been assigned to the responsible office."
+- Whether concerns that cannot be acted on (spam, outside the LGU's jurisdiction) need an end state. The current statuses have no "rejected" or "closed" (a Phase 8 question).
 - Public contact details for the barangay halls and the Municipal Hall.
 
 ## Known issues / notes
@@ -251,10 +296,13 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 
   All were verified as test data and deleted; the database was never affected. The tracked `storage/framework/testing/.gitignore` was restored. The isolation changes above prevent this from recurring.
 - **`storage/logs/laravel.log`** has one entry: the deliberate rollback-guard test on the scratch database (2026-11-03 21:59). It was left in place because it is the application log.
-- **Concern status stays "Submitted"** after submission. Moving to "For Review" belongs to the AI-assisted classification step (Phase 6).
-- **Bundle size.** After lazy-loading the configuration pages, the main JS bundle is 573.65 kB (179.59 kB gzipped), still over Vite's 500 kB advisory. Most of it is shared libraries (React, React Router, Zod, React Hook Form, Axios, date-fns). Further splitting is a later decision.
+- **Concern status after submission (Phase 6).** A concern stays "Submitted" until its queued analysis finishes (a queue worker must run) or a reviewer classifies it, then moves to "For Review".
+- **Live queue (Phase 6).** No queue worker has been run against `barangayassist_db`. The two concerns submitted before Phase 6 have no analysis job and remain "Submitted"; they can be classified manually, or queued with `barangayassist:classify-pending --queue` after explicit approval.
+- **Unexpected job errors are reported by Laravel** with the exception message. The fake and unconfigured classifiers never put resident text in exceptions; a future provider adapter must not either (only `TransientClassifierException` codes).
+- **Bundle size.** The main JS bundle is 587.80 kB (183.14 kB gzipped), still over Vite's 500 kB advisory. Most of it is shared libraries (React, React Router, Zod, React Hook Form, Axios, date-fns). Further splitting is a later decision.
 
 ## API changes
 
 - Phase 1: `GET /api/health`, `GET /api/public/barangays`, `GET /api/public/categories`.
 - Laravel migration: the same three endpoints with the same envelope, plus `GET /api/auth/me` (Sanctum) and `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
+- Phase 6: `GET /api/staff/concerns/{concern}/routing-options`, `POST /api/staff/concerns/{concern}/review`, `POST /api/staff/concerns/{concern}/ai-analysis`; new fields on the staff concern list and detail; `awaiting_review` list filter; `ai_service_configured` in the overview.

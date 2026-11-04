@@ -7,13 +7,15 @@ use App\Http\Requests\Staff\ListConcernsRequest;
 use App\Http\Resources\StaffConcernDetailResource;
 use App\Http\Resources\StaffConcernListResource;
 use App\Models\Concern;
+use App\Services\Concerns\ConcernClassificationService;
 use App\Services\ReferenceNumberService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * Read-only staff access to citizen concerns (Phase 4). Classification,
- * routing, assignment, and status changes are added in later phases.
+ * Staff access to citizen concerns (Phase 4). Review, classification, and
+ * initial assignment are in ConcernReviewController (Phase 6); later status
+ * changes belong to Phase 8.
  */
 class ConcernController extends Controller
 {
@@ -24,9 +26,15 @@ class ConcernController extends Controller
 
         $concerns = Concern::query()
             ->visibleTo($request->user())
-            ->with(['barangay:barangay_id,barangay_name', 'category:category_id,category_name', 'office:office_id,office_name'])
+            ->with([
+                'barangay:barangay_id,barangay_name',
+                'category:category_id,category_name',
+                'office:office_id,office_name',
+                'latestAiClassification.suggestedCategory:category_id,category_name',
+            ])
             ->withCount('attachments')
             ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->when($filters['awaiting_review'] ?? false, fn ($q) => $q->whereIn('status', ConcernClassificationService::ANALYSABLE_STATUSES))
             ->when($filters['barangay_id'] ?? null, fn ($q, $id) => $q->where('barangay_id', $id))
             ->when($filters['search'] ?? null, fn ($q, $search) => $q->where('reference_no', 'like', '%'.addcslashes(ReferenceNumberService::normalize($search), '%_\\').'%'))
             ->when($filters['from'] ?? null, fn ($q, $from) => $q->where('submitted_at', '>=', $from.' 00:00:00'))
@@ -43,14 +51,6 @@ class ConcernController extends Controller
     {
         Gate::authorize('view', $concern);
 
-        $concern->load([
-            'barangay:barangay_id,barangay_name',
-            'category:category_id,category_name',
-            'office:office_id,office_name',
-            'attachments',
-            'statusHistory.updatedBy:user_id,full_name',
-        ]);
-
-        return $this->ok(new StaffConcernDetailResource($concern));
+        return $this->ok(new StaffConcernDetailResource($concern->load(StaffConcernDetailResource::RELATIONS)));
     }
 }

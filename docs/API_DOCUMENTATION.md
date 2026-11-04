@@ -155,9 +155,9 @@ Rate limits:
 
 All staff concern endpoints require a Sanctum session, an active account, and a staff role. `ConcernPolicy` decides which records each user may see:
 - `administrator` and `authorized_personnel` see every concern.
-- `assigned_personnel` see only concerns currently assigned to them. Assignment arrives in Phase 6, so this is empty for now.
+- `assigned_personnel` see only concerns currently assigned to them (an initial assignment is made during Phase 6 review).
 
-Phase 4 is read-only: there is no classification, routing, assignment, or status change.
+Classification review and the initial assignment are described under "Staff: AI-assisted classification review (Phase 6)". Later status changes belong to Phase 8.
 
 #### `GET /api/staff/barangays`
 Every barangay, **including inactive ones**, with `barangay_id`, `barangay_name`, and `status`, for filtering existing concerns. Requires a Sanctum session and a staff role. The public form keeps using the active-only `GET /api/public/barangays`.
@@ -170,6 +170,7 @@ Paginated list, newest first. Contact details are not included.
 | Parameter | Rule |
 |---|---|
 | `status` | one of the five concern statuses |
+| `awaiting_review` | boolean; `1` limits the list to `submitted` and `for_review` concerns |
 | `barangay_id` | an existing barangay |
 | `search` | part of a reference number |
 | `from`, `to` | `Y-m-d`; `to` must not be before `from` |
@@ -178,13 +179,29 @@ Paginated list, newest first. Contact details are not included.
 
 The response is `{ "data": [ … ], "links": { … }, "meta": { "current_page", "last_page", "per_page", "total", "from", "to", … }, "success": true }`.
 
-Each item has `concern_id`, `reference_no`, `status`, `barangay`, `location`, `description_excerpt`, `category`, `office`, `has_attachment`, and `submitted_at`. Errors: `401`, `403`, `422` (invalid filter).
+Each item has `concern_id`, `reference_no`, `status`, `barangay`, `location`, `description_excerpt`, `category`, `office`, `has_attachment`, and `submitted_at`, plus (Phase 6):
+- `confirmed`: whether authorized personnel have confirmed a category (`category` and `office` are always the human-confirmed values)
+- `ai_status`: `none` (not analysed yet), `suggested`, or `no_suggestion`
+- `ai_category`: the latest AI-suggested category name, or `null`
+
+Errors: `401`, `403`, `422` (invalid filter).
 
 #### `GET /api/staff/concerns/{concern}`
 Full record for users who pass `ConcernPolicy::view`. Includes:
 - `submitter { name, contact_number, contact_email }`
 - `attachments[]` with a download `url`; the storage path is never exposed
-- every `history` entry, with `updated_by` (staff name or `null` for system entries) and `is_public`
+- every `history` entry, with `updated_by` (staff name or `null` for system entries) and `is_public`. Internal entries (`is_public: false`) record each review decision.
+- the human-confirmed decision: `category`, `category_id`, `office`, `classified_at`, `classified_by`, `classification_remarks`
+- `ai_recommendation`: the latest AI suggestion, or `null` when no analysis exists (see below)
+- `assignment`: the current assignment (`office`, `personnel`, `position`, `confirmed_by`, `assigned_at`), or `null`
+- `permissions`: `can_review` and `can_request_analysis` for the signed-in user
+
+**`ai_recommendation`** is advisory and never edited by review:
+- `ai_id`, `result_status` (`completed` / `failed` / `invalid`), `has_suggestion`, `uncertain`
+- `category`, `office`, `personnel` (each with its current `status` where relevant), `route_summary`, `reason`, `created_at`
+- `reviewed_at`, `reviewed_by`, `review_outcome` (`confirmed` / `modified` / `null`)
+- **Reviewers only** (`administrator`, `authorized_personnel`): `unavailable_reason` (`not_configured` / `service_unavailable` / `invalid_response`) and `source` (the provider name). Assigned Personnel receive `null` for both.
+- **Never included:** the numeric confidence and the internal error code.
 
 Errors: `401`, `403`, `404` ("The requested resource was not found.").
 
@@ -201,6 +218,41 @@ Response headers:
 Errors: `401`, `403`, `404` (including "The attachment file is not available." when the file is missing).
 
 **Private storage.** Photos live on the private `uploads` disk, which is never served directly. Laravel's built-in `/storage/{path}` route is also disabled for the `local` disk (`'serve' => false`), so this permission-checked endpoint is the only way to retrieve a photo.
+
+### Staff: AI-assisted classification review (Phase 6)
+
+The AI only suggests a **category**, chosen from the active categories. The office and personnel come from the configured routing rules (`RoutingConfigurationService`), never from the AI. Authorized personnel confirm or change the suggestion; the AI never classifies, assigns, approves, rejects, resolves, or closes a concern.
+
+**Analysis.** Each public submission queues one `ClassifyConcern` job after its transaction commits; the resident never waits for it. Each final outcome (`completed`, `failed`, or `invalid`) is stored once in `ai_classifications`. A `submitted` concern then moves to `for_review`, with the public history remark "Your concern is now under review." (interim wording pending LGU confirmation). No external AI provider is connected yet, so live analyses are recorded as `failed` / `not_configured`, and personnel classify manually.
+
+All three endpoints require a Sanctum session, an active account, and the `administrator` or `authorized_personnel` role (`ConcernPolicy::review`). Assigned Personnel and residents get `403`; signed-out requests get the JSON `401`. `POST` needs the CSRF header.
+
+#### `GET /api/staff/concerns/{concern}/routing-options?category_id=`
+The configured destinations for this concern's barangay and the given **active** category: barangay-specific rules first, then municipality-wide ones, one entry per office. Each has `routing_id`, `scope`, `office { office_id, office_name, barangay_name }`, `default_personnel_id` (only when assignable), and `personnel[]` (`personnel_id`, `full_name`, `position`).
+
+Personnel are listed only when the personnel record, its office, and its account are active, and the account role is `authorized_personnel` or `assigned_personnel`. An empty `destinations` list means no destination is configured; the category can still be confirmed. Errors: `422` (missing or inactive category).
+
+#### `POST /api/staff/concerns/{concern}/review`
+Saves the reviewer's decision. Body:
+
+| Field | Rule |
+|---|---|
+| `ai_id` | **required key**; the `ai_id` of the suggestion the reviewer saw, or `null` when there was none |
+| `category_id` | required; an active category |
+| `office_id` | with `personnel_id`; a usable routing destination for this category and the concern's barangay |
+| `personnel_id` | with `office_id`; assignable personnel of that office |
+| `remarks` | up to 500 characters; **required when the decision differs from the AI suggestion** |
+
+- **Category only:** confirms the classification. The concern stays (or becomes) `for_review` and can be revised until it is assigned.
+- **With office and personnel:** also creates the initial `assignments` row and moves the concern to `assigned`, with the public history remark "Your concern has been assigned to the responsible office."
+- **What counts as different:** another category; an office the AI did not suggest; or other personnel when the AI suggested someone. Then `review_outcome` is `modified`; a match is `confirmed`. When there was no usable suggestion (no analysis, `failed`, `invalid`, or no category), remarks are optional and `review_outcome` stays `null`.
+- The decision is stored on the concern; on the AI row only `reviewed_by`, `reviewed_at`, and `review_outcome` are set. Each decision also adds an internal history entry.
+- Runs in one transaction with the concern row locked.
+
+Returns the updated concern detail. Errors: `409` when the concern is already assigned (or past review), or when `ai_id` is not the latest suggestion ("The AI suggestion for this concern has changed. Reload the concern to see the latest suggestion."); `422` for validation, with field messages such as "This office is not a configured routing destination for this category and barangay." or "Only personnel with an Authorized Personnel or Assigned Personnel account can be assigned."
+
+#### `POST /api/staff/concerns/{concern}/ai-analysis`
+Queues another analysis. Returns `202` with `{ "queued": true }`. `409` when the AI service is not configured ("The AI service is not configured. Classify this concern manually."), the concern is classified, assigned, or past review, or it already has 3 analyses. Limited to 10 requests per minute per user (`429`).
 
 ### Authentication
 
@@ -279,10 +331,13 @@ Authentication: Sanctum session, an active account, and the `administrator`, `au
     "scope": "all",
     "concerns": { "total": 0, "by_status": { "submitted": 0, "for_review": 0, "assigned": 0, "in_progress": 0, "resolved": 0 } },
     "event_requests": { "total": 0, "by_status": { "submitted": 0, "for_review": 0, "for_revision": 0, "approved": 0, "rejected": 0 } },
-    "configuration": { "barangays": 36, "categories": 5, "offices": 0, "personnel": 0, "routing_destinations": 0, "staff_accounts": 1 }
+    "configuration": { "barangays": 36, "categories": 5, "offices": 0, "personnel": 0, "routing_destinations": 0, "staff_accounts": 1 },
+    "ai_service_configured": false
   }
 }
 ```
+
+`ai_service_configured` (Phase 6) is a boolean for administrators and `null` for other roles. No setting value is ever returned.
 
 Errors: `401` when not signed in; `403` for other roles.
 
@@ -364,4 +419,4 @@ A read-only list of the usable destinations for a concern with this category and
 
 ## Planned (not yet implemented)
 
-AI classification, routing review, and assignment (Phase 6), event requests (Phase 7), and reports (Phase 8) will be documented here as they are built.
+Event requests (Phase 7), and status management and reports (Phase 8), will be documented here as they are built.

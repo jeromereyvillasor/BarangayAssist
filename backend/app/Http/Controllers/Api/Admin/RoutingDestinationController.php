@@ -23,7 +23,7 @@ class RoutingDestinationController extends Controller
         'category:category_id,category_name,status',
         'office.barangay:barangay_id,barangay_name',
         'barangay:barangay_id,barangay_name,status',
-        'personnel.user:user_id,full_name,account_status',
+        ...RoutingConfigurationService::PERSONNEL_RELATIONS,
     ];
 
     public function __construct(private readonly RoutingConfigurationService $routing) {}

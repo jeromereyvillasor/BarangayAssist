@@ -32,6 +32,24 @@ class ConcernPolicy
         return false;
     }
 
+    /**
+     * Confirming or changing the classification and routing, and making the
+     * initial assignment (Phase 6). Assigned Personnel may view the AI
+     * recommendation for concerns assigned to them but never review.
+     * Workflow conditions (status, existing assignment) are checked in
+     * ConcernReviewService and answered with 409.
+     */
+    public function review(User $user, Concern $concern): bool
+    {
+        return $user->hasRole(Role::ADMINISTRATOR, Role::AUTHORIZED_PERSONNEL);
+    }
+
+    /** Asking for another AI analysis follows the same rule as review. */
+    public function requestAnalysis(User $user, Concern $concern): bool
+    {
+        return $this->review($user, $concern);
+    }
+
     /** Supporting photos follow the same rule as the concern itself. */
     public function downloadAttachment(User $user, Concern $concern): bool
     {

@@ -44,10 +44,36 @@ export interface StaffConcernListItem {
   barangay: string | null
   location: string
   description_excerpt: string
+  /** Final, human-confirmed values. */
   category: string | null
   office: string | null
+  confirmed: boolean
+  /** The latest advisory AI suggestion: none = not analysed yet. */
+  ai_status: 'none' | 'suggested' | 'no_suggestion'
+  ai_category: string | null
   has_attachment: boolean
   submitted_at: string
+}
+
+/** The original, advisory AI suggestion. It never carries a numeric confidence. */
+export interface AiRecommendation {
+  ai_id: number
+  result_status: 'completed' | 'failed' | 'invalid'
+  has_suggestion: boolean
+  uncertain: boolean
+  /** Reviewers only; null for Assigned Personnel and for completed analyses. */
+  unavailable_reason: 'not_configured' | 'service_unavailable' | 'invalid_response' | null
+  category: { category_id: number; category_name: string | null; status: string | null } | null
+  office: { office_id: number; office_name: string | null; status: string | null } | null
+  personnel: { personnel_id: number; full_name: string | null; position: string } | null
+  route_summary: string | null
+  reason: string | null
+  /** Reviewers only. */
+  source: string | null
+  created_at: string
+  reviewed_at: string | null
+  reviewed_by: string | null
+  review_outcome: 'confirmed' | 'modified' | null
 }
 
 /** GET /api/staff/concerns/{id}. */
@@ -59,9 +85,22 @@ export interface StaffConcernDetail {
   location: string
   description: string
   submitter: { name: string; contact_number: string; contact_email: string | null }
+  /** Final, human-confirmed decision. */
   category: string | null
+  category_id: number | null
   office: string | null
   classified_at: string | null
+  classified_by: string | null
+  classification_remarks: string | null
+  ai_recommendation: AiRecommendation | null
+  assignment: {
+    office: string | null
+    personnel: string | null
+    position: string | null
+    confirmed_by: string | null
+    assigned_at: string
+  } | null
+  permissions: { can_review: boolean; can_request_analysis: boolean }
   submitted_at: string
   updated_at: string
   attachments: Array<{
@@ -84,8 +123,30 @@ export interface StaffConcernDetail {
   }>
 }
 
+/** GET /api/staff/concerns/{id}/routing-options — configured destinations for one category. */
+export interface RoutingOptions {
+  category_id: number
+  destinations: Array<{
+    routing_id: number
+    scope: 'all_barangays' | 'barangay'
+    office: { office_id: number; office_name: string | null; barangay_name: string | null }
+    default_personnel_id: number | null
+    personnel: Array<{ personnel_id: number; full_name: string; position: string }>
+  }>
+}
+
+/** POST /api/staff/concerns/{id}/review — category only, or with office and personnel for the initial assignment. */
+export interface ReviewDecision {
+  ai_id: number | null
+  category_id: number
+  office_id: number | null
+  personnel_id: number | null
+  remarks: string | null
+}
+
 export interface StaffConcernFilters {
   status?: ConcernStatus | ''
+  awaiting_review?: string
   barangay_id?: string
   search?: string
   from?: string

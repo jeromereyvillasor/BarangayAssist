@@ -16,7 +16,7 @@ import type { ConcernStatus } from '../../../types/staff'
 import { formatDateTime } from '../../../utils/format'
 import { concernStatusLabels, concernStatusTones } from '../../../utils/labels'
 
-const FILTER_KEYS = ['status', 'barangay_id', 'search', 'from', 'to'] as const
+const FILTER_KEYS = ['status', 'barangay_id', 'search', 'from', 'to', 'awaiting_review'] as const
 
 const columns: Column<StaffConcernListItem>[] = [
   { key: 'ref', header: 'Reference No.', render: (c) => <span className="font-mono text-[13px] font-medium whitespace-nowrap">{c.reference_no}</span> },
@@ -36,7 +36,29 @@ const columns: Column<StaffConcernListItem>[] = [
       </>
     ),
   },
-  { key: 'category', header: 'Category', render: (c) => c.category ?? <span className="text-ink-muted">Not classified</span> },
+  {
+    key: 'ai',
+    header: 'AI suggestion',
+    render: (c) =>
+      c.ai_status === 'suggested' ? (
+        <span className="text-ink-muted">{c.ai_category}</span>
+      ) : (
+        <span className="text-xs text-ink-muted">{c.ai_status === 'none' ? 'Not analysed' : 'No suggestion'}</span>
+      ),
+  },
+  {
+    key: 'confirmed',
+    header: 'Confirmed',
+    render: (c) =>
+      c.confirmed ? (
+        <>
+          <p className="text-ink">{c.category}</p>
+          {c.office && <p className="mt-0.5 text-xs text-ink-muted">{c.office}</p>}
+        </>
+      ) : (
+        <span className="text-ink-muted">Not yet</span>
+      ),
+  },
   { key: 'status', header: 'Status', render: (c) => <Badge tone={concernStatusTones[c.status]}>{concernStatusLabels[c.status]}</Badge> },
 ]
 
@@ -53,6 +75,7 @@ export function ConcernListPage() {
     search: params.get('search') ?? '',
     from: params.get('from') ?? '',
     to: params.get('to') ?? '',
+    awaiting_review: params.get('awaiting_review') ?? '',
     page: Number(params.get('page') ?? '1') || 1,
   }
   const query = params.toString()
@@ -69,7 +92,7 @@ export function ConcernListPage() {
   }
 
   function clearFilters() {
-    setDraft({ status: '', barangay_id: '', search: '', from: '', to: '' })
+    setDraft({ status: '', barangay_id: '', search: '', from: '', to: '', awaiting_review: '' })
     setParams(new URLSearchParams())
   }
 
@@ -87,7 +110,11 @@ export function ConcernListPage() {
       <PageHeader
         eyebrow="Citizen Concerns"
         title={assignedOnly ? 'Concerns assigned to you' : 'Citizen concerns'}
-        description="Submitted concerns, newest first. Classification and routing review are not available yet; concerns remain Submitted until then."
+        description={
+          assignedOnly
+            ? 'Concerns assigned to you, newest first.'
+            : 'Submitted concerns, newest first. AI suggestions are advisory; authorized personnel confirm each classification and assignment.'
+        }
       />
 
       <form onSubmit={apply} className="mt-6 grid gap-4 border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_0.8fr_0.8fr_auto] lg:items-end" aria-label="Filter concerns">
@@ -125,6 +152,17 @@ export function ConcernListPage() {
         <Field label="To" showOptional={false}>
           {(p) => <Input {...p} type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />}
         </Field>
+        {!assignedOnly && (
+          <label className="flex items-center gap-2 text-sm sm:col-span-2 lg:order-last lg:col-span-6">
+            <input
+              type="checkbox"
+              className="size-4 accent-brand"
+              checked={draft.awaiting_review === '1'}
+              onChange={(e) => setDraft({ ...draft, awaiting_review: e.target.checked ? '1' : '' })}
+            />
+            Only concerns awaiting review (Submitted or For Review)
+          </label>
+        )}
         <div className="flex gap-2">
           <Button type="submit">Apply</Button>
           {hasFilters && (

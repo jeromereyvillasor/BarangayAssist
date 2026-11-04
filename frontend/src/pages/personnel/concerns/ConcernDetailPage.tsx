@@ -3,10 +3,13 @@ import { Link, useParams } from 'react-router-dom'
 import { Badge } from '../../../components/common/Badge'
 import { Button, ButtonLink } from '../../../components/common/Button'
 import { Spinner } from '../../../components/common/Spinner'
+import { AiRecommendationPanel } from '../../../components/concerns/AiRecommendationPanel'
+import { ReviewDecisionForm } from '../../../components/concerns/ReviewDecisionForm'
 import { ConcernProgress, StatusTimeline } from '../../../components/common/StatusTimeline'
 import { Alert } from '../../../components/feedback/Alert'
 import { useAsync } from '../../../hooks/useAsync'
 import { concernService } from '../../../services/concerns/concernService'
+import { useAuthStore } from '../../../store/authStore'
 import type { StaffConcernDetail } from '../../../types/concern'
 import { formatDateTime, formatFileSize } from '../../../utils/format'
 import { concernStatusLabels, concernStatusTones } from '../../../utils/labels'
@@ -32,8 +35,9 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function ConcernDetail({ concern }: { concern: StaffConcernDetail }) {
+function ConcernDetail({ concern, onChanged }: { concern: StaffConcernDetail; onChanged: () => void }) {
   const photo = concern.attachments[0]
+  const isAdministrator = useAuthStore((s) => s.user?.role.role_key === 'administrator')
 
   return (
     <>
@@ -80,14 +84,46 @@ function ConcernDetail({ concern }: { concern: StaffConcernDetail }) {
           </Section>
 
           <Section title="Classification and routing">
-            <dl className="border-t border-line">
+            <AiRecommendationPanel concern={concern} />
+
+            <h3 className="mt-6 text-sm font-semibold">Final decision</h3>
+            <p className="mt-1 text-xs text-ink-muted">Confirmed by authorized personnel. Kept separate from the AI suggestion above.</p>
+            <dl className="mt-3 border-t border-line">
               <Detail label="Category">{concern.category ?? <span className="text-ink-muted">Not yet classified</span>}</Detail>
-              <Detail label="Office">{concern.office ?? <span className="text-ink-muted">Not yet routed</span>}</Detail>
+              <Detail label="Office">{concern.assignment?.office ?? concern.office ?? <span className="text-ink-muted">Not yet assigned</span>}</Detail>
+              {concern.assignment && (
+                <Detail label="Assigned personnel">
+                  {concern.assignment.personnel}
+                  {concern.assignment.position && <span className="text-ink-muted"> · {concern.assignment.position}</span>}
+                  <span className="mt-0.5 block text-xs text-ink-muted">
+                    Assigned {formatDateTime(concern.assignment.assigned_at)} by {concern.assignment.confirmed_by}
+                  </span>
+                </Detail>
+              )}
+              {concern.classified_at && (
+                <Detail label="Confirmed by">
+                  {concern.classified_by} · {formatDateTime(concern.classified_at)}
+                  {concern.ai_recommendation?.review_outcome && (
+                    <Badge tone={concern.ai_recommendation.review_outcome === 'confirmed' ? 'success' : 'warning'} className="ml-2 align-middle">
+                      {concern.ai_recommendation.review_outcome === 'confirmed' ? 'Matches AI suggestion' : 'Changed from AI suggestion'}
+                    </Badge>
+                  )}
+                </Detail>
+              )}
+              {concern.classification_remarks && <Detail label="Reviewer remarks">{concern.classification_remarks}</Detail>}
             </dl>
-            {!concern.category && (
-              <p className="mt-3 text-sm text-ink-muted">
-                AI-assisted classification and the routing review are not available yet. They will be reviewed and confirmed by authorized personnel.
-              </p>
+
+            {concern.permissions.can_review && (
+              <div className="mt-6 border-t border-line pt-5">
+                <h3 className="text-sm font-semibold">{concern.classified_at ? 'Revise or assign' : 'Review and decide'}</h3>
+                <p className="mt-1 mb-4 text-sm text-ink-muted">
+                  Confirm or change the AI suggestion. The AI does not assign concerns; nothing is saved until you confirm.
+                </p>
+                <ReviewDecisionForm
+                  key={`${concern.classified_at ?? 'new'}-${concern.ai_recommendation?.ai_id ?? 'none'}`}
+                  concern={concern}
+isAdministrator={isAdministrator} onSaved={onChanged} onReload={onChanged} />
+              </div>
             )}
           </Section>
         </div>
@@ -164,7 +200,7 @@ export function ConcernDetailPage() {
         </Alert>
       )}
 
-      {data && <ConcernDetail concern={data} />}
+      {data && <ConcernDetail concern={data} onChanged={reload} />}
     </div>
   )
 }

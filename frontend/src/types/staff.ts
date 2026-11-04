@@ -19,4 +19,6 @@ export interface StaffOverview {
     routing_destinations: number
     staff_accounts: number
   } | null
+  /** Administrators only: whether an AI provider is configured. */
+  ai_service_configured: boolean | null
 }

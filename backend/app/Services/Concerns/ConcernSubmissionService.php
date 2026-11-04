@@ -2,6 +2,7 @@
 
 namespace App\Services\Concerns;
 
+use App\Jobs\ClassifyConcern;
 use App\Models\Attachment;
 use App\Models\Concern;
 use App\Models\ConcernStatusHistory;
@@ -11,6 +12,7 @@ use App\Support\PhoneNumber;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -20,7 +22,8 @@ use Throwable;
  * The concern, its first status-history entry, and the optional photo are
  * saved together: if any step fails, nothing is kept (including the file).
  * Status starts as "submitted". Category, office, and classifier stay empty
- * until AI-assisted review and human confirmation in later phases.
+ * until authorized personnel confirm them (Phase 6); the AI-assisted
+ * analysis is queued after the transaction commits.
  */
 class ConcernSubmissionService
 {
@@ -38,16 +41,40 @@ class ConcernSubmissionService
     {
         for ($attempt = 1; $attempt <= self::MAX_REFERENCE_ATTEMPTS; $attempt++) {
             try {
-                return $this->create($data, $photo, $this->references->concern());
+                $concern = $this->create($data, $photo, $this->references->concern());
             } catch (UniqueConstraintViolationException $e) {
                 // Another concern already has this random reference number; draw a new one.
                 if (! str_contains($e->getMessage(), 'reference')) {
                     throw $e;
                 }
+
+                continue;
             }
+
+            $this->queueClassification($concern);
+
+            return $concern;
         }
 
         throw new RuntimeException('Could not generate a unique concern reference number.');
+    }
+
+    /**
+     * Queues the AI-assisted analysis once the concern is committed (D2). The
+     * resident never waits for it, and a queueing problem never fails the
+     * submission: the concern stays "submitted" and personnel can still
+     * classify it manually.
+     */
+    private function queueClassification(Concern $concern): void
+    {
+        try {
+            ClassifyConcern::dispatch($concern->concern_id);
+        } catch (Throwable $e) {
+            Log::warning('Concern AI analysis could not be queued.', [
+                'concern_id' => $concern->concern_id,
+                'exception' => $e::class,
+            ]);
+        }
     }
 
     private function create(array $data, ?UploadedFile $photo, string $referenceNo): Concern

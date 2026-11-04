@@ -12,6 +12,7 @@ use App\Models\Personnel;
 use App\Models\Role;
 use App\Models\RoutingDestination;
 use App\Models\User;
+use App\Services\Ai\Contracts\ConcernClassifier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -23,6 +24,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class StaffOverviewService
 {
+    public function __construct(private readonly ConcernClassifier $classifier) {}
+
     /** @return array<string, mixed> */
     public function for(User $user): array
     {
@@ -33,6 +36,8 @@ class StaffOverviewService
             'concerns' => $isAssignedOnly ? $this->assignedConcerns($user) : $this->countByStatus(Concern::query(), Concern::STATUSES),
             'event_requests' => $isAssignedOnly ? null : $this->countByStatus(EventRequest::query(), EventRequest::STATUSES),
             'configuration' => $user->hasRole(Role::ADMINISTRATOR) ? $this->configuration() : null,
+            // Whether an AI provider is configured; never any setting value.
+            'ai_service_configured' => $user->hasRole(Role::ADMINISTRATOR) ? $this->classifier->isAvailable() : null,
         ];
     }
 

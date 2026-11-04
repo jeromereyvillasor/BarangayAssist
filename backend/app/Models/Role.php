@@ -31,6 +31,13 @@ class Role extends Model
      */
     public const MANAGED_STAFF_ROLES = [self::AUTHORIZED_PERSONNEL, self::ASSIGNED_PERSONNEL];
 
+    /**
+     * Roles whose personnel records may receive a concern assignment. Personnel
+     * linked to an administrator account are not assignable; administrators keep
+     * review and configuration access without becoming operational assignees.
+     */
+    public const ASSIGNABLE_ROLES = [self::AUTHORIZED_PERSONNEL, self::ASSIGNED_PERSONNEL];
+
     /** @return HasMany<User, $this> */
     public function users(): HasMany
     {

@@ -126,6 +126,16 @@ npm install
 npm run dev
 ```
 
+**AI analysis queue (Phase 6).** Each public submission queues an AI analysis job in the `jobs` table. To process them, run a worker in a third terminal:
+
+```bash
+# Terminal 3 (optional): processes queued AI analyses
+cd backend
+php artisan queue:work
+```
+
+No external AI provider is connected yet, so the worker records each analysis as "not configured" and moves the concern to For Review; personnel then classify it manually. Without a worker, concerns stay Submitted and can still be reviewed manually. A production deployment needs a supervised `queue:work` process. `php artisan barangayassist:classify-pending` lists submitted concerns that have no analysis; it changes nothing unless `--queue` is given.
+
 Open `http://localhost:5173`. The Vite dev server forwards `/api/*` and `/sanctum/*` to `http://127.0.0.1:8000`, so the browser talks to one address and Sanctum's session cookies work.
 
 To check the API directly, open `http://127.0.0.1:8000/api/health`. The expected response is `{"success":true,"data":{"api":"ok","database":"connected",...}}`.
@@ -159,16 +169,17 @@ cd backend
 php artisan test
 ```
 
-Tests run against an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`. `tests/TestCase.php` enforces this: a test aborts if the connection is anything else. Every test also gets private disks in a temporary folder that is deleted afterwards, and test logging goes to the `null` channel, so nothing is written to `backend/storage`.
+Tests run against an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`. `tests/TestCase.php` enforces this: a test aborts if the connection is anything else. Every test also gets private disks in a temporary folder that is deleted afterwards, and test logging goes to the `null` channel, so nothing is written to `backend/storage`. Outgoing HTTP requests are blocked (`Http::preventStrayRequests()`), and queued jobs use the database queue on the same in-memory database.
 
 Isolated real HTTP check for the citizen concern workflow (Git Bash). It starts a throwaway server on port 8010 with its own SQLite database, uploads folder, cache, and sessions in a temp directory, and fails if `backend/storage` changes:
 
 ```bash
 bash backend/tests/Http/isolated-concern-flow.sh
 bash backend/tests/Http/isolated-admin-config-flow.sh
+bash backend/tests/Http/isolated-ai-review-flow.sh
 ```
 
-The second script checks the administrative configuration workflow (offices, staff accounts, personnel, routing, categories, barangays) and its access rules in the same isolated way.
+The second script checks the administrative configuration workflow (offices, staff accounts, personnel, routing, categories, barangays) and its access rules in the same isolated way. The third checks AI-assisted classification and human review (Phase 6): it uses `APP_ENV=testing` with the test-only fake classifier, and runs a queue worker only after confirming it is connected to its scratch SQLite database.
 
 Frontend checks:
 
@@ -188,7 +199,8 @@ npm run lint
 | `DB_*` | MySQL connection (`barangayassist_db`) |
 | `SANCTUM_STATEFUL_DOMAINS` | Frontend origins allowed to use cookie authentication |
 | `SESSION_DRIVER` | `database` (the `sessions` table) |
-| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS` | AI classification service (Phase 6). The key is read only by Laravel and is never sent to the browser. |
+| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_TIMEOUT_SECONDS` | AI classification service (Phase 6). Leave `AI_PROVIDER` empty: no external provider is connected yet, and external processing needs LGU/DPO approval. `fake` works only for automated tests. The key is read only by Laravel and is never sent to the browser. |
+| `AI_MAX_ATTEMPTS`, `AI_MAX_INPUT_CHARS`, `AI_LOW_CERTAINTY_THRESHOLD` | Attempts per analysis (2), description length sent (5,000), and the confidence below which a suggestion is marked uncertain (0.6) |
 | `UPLOAD_DISK`, `UPLOADS_ROOT` | Private disk for resident photos (`uploads`); `UPLOADS_ROOT` overrides its folder, for example for isolated test servers |
 | `UPLOAD_MAX_KB`, `UPLOAD_MAX_DIMENSION` | Maximum photo size (5,120 KB) and dimensions (6,000 px) |
 | `CONCERN_SUBMIT_*`, `CONCERN_TRACK_*` | Rate limits for public concern submission and tracking |

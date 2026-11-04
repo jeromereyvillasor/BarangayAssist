@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\Public\ConcernTrackingController;
 use App\Http\Controllers\Api\PublicLookupController;
 use App\Http\Controllers\Api\Staff\ConcernAttachmentController;
 use App\Http\Controllers\Api\Staff\ConcernController;
+use App\Http\Controllers\Api\Staff\ConcernReviewController;
 use App\Http\Controllers\Api\Staff\OverviewController;
 use App\Http\Controllers\Api\Staff\StaffLookupController;
 use App\Models\Role;
@@ -52,6 +53,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
             Route::get('/concerns', [ConcernController::class, 'index']);
             Route::get('/concerns/{concern}', [ConcernController::class, 'show']);
             Route::get('/concerns/{concern}/attachments/{attachment}', ConcernAttachmentController::class)->scopeBindings();
+
+            // AI-assisted classification review and initial assignment (Administrators and
+            // Authorized Personnel, enforced by ConcernPolicy::review / requestAnalysis)
+            Route::get('/concerns/{concern}/routing-options', [ConcernReviewController::class, 'routingOptions']);
+            Route::post('/concerns/{concern}/review', [ConcernReviewController::class, 'review']);
+            Route::post('/concerns/{concern}/ai-analysis', [ConcernReviewController::class, 'requestAnalysis'])->middleware('throttle:concern-analysis');
         });
 
     // Administrative configuration (LGU Administrators only; each record type also has
