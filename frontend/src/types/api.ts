@@ -1,8 +1,14 @@
-/** Envelope returned by every PHP API endpoint. */
+/** Envelope returned by every API endpoint. */
 export interface ApiSuccess<T> {
   success: true
   data: T
   meta?: PaginationMeta
+}
+
+/** A paginated list as returned by Laravel's paginator through API resources. */
+export interface Paginated<T> {
+  data: T[]
+  meta: PaginationMeta
 }
 
 export interface ApiFailure {
@@ -14,10 +20,12 @@ export interface ApiFailure {
 export type ApiResponse<T> = ApiSuccess<T> | ApiFailure
 
 export interface PaginationMeta {
-  page: number
+  current_page: number
+  last_page: number
   per_page: number
   total: number
-  total_pages: number
+  from: number | null
+  to: number | null
 }
 
 export interface HealthStatus {

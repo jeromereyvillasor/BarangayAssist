@@ -7,9 +7,10 @@ import { cn } from '../../../utils/cn'
 
 type TrackType = 'concern' | 'event'
 
-const options: Array<{ value: TrackType; label: string; path: string }> = [
-  { value: 'concern', label: 'Citizen Concern', path: '/concerns/track' },
-  { value: 'event', label: 'Event Request', path: '/event-requests/track' },
+const options: Array<{ value: TrackType; label: string; path: string; hint: string }> = [
+  { value: 'concern', label: 'Citizen Concern', path: '/concerns/track', hint: 'Example: BA-C-2026-7K4MQ9XD' },
+  // The event request reference format is defined with the event request module (Phase 7).
+  { value: 'event', label: 'Event Request', path: '/event-requests/track', hint: 'Use the reference number shown after you submitted your event request.' },
 ]
 
 /** Quick entry point to the tracking pages; verification happens on the tracking page itself. */
@@ -26,9 +27,10 @@ export function TrackPanel() {
       setError('Enter the reference number you received after submitting.')
       return
     }
-    const path = options.find((o) => o.value === type)!.path
-    navigate(`${path}?ref=${encodeURIComponent(ref)}`)
+    navigate(`${selected.path}?ref=${encodeURIComponent(ref)}`)
   }
+
+  const selected = options.find((o) => o.value === type)!
 
   return (
     <form onSubmit={handleSubmit} noValidate className="border border-line bg-surface" aria-labelledby="track-heading">
@@ -58,7 +60,7 @@ export function TrackPanel() {
           </div>
         </fieldset>
 
-        <Field label="Reference number" required error={error} hint="Example format: BA-C-2026-00042">
+        <Field label="Reference number" required error={error} hint={selected.hint}>
           {(props) => (
             <Input
               {...props}

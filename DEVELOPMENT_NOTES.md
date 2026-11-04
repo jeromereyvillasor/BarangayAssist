@@ -9,7 +9,7 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 1 | Requirements review and project foundation | **Complete** (moved to Laravel on 2026-11-03, see below) |
 | 2 | UI/UX design system and public landing page | **Complete.** Tokens, core components, landing page, and the staff workspace layout. |
 | 3 | Database and core backend (authentication, authorization) | **Complete** (2026-11-03). Sanctum cookie sign-in, logout, current user, rate limiting, attempt logging, role-protected routes, the Staff Login page, and the staff dashboard. Record-level policies arrive with the first record endpoints (Phase 4). |
-| 4 | Concern management (submission, reference numbers, tracking) | Pending |
+| 4 | Concern management (submission, reference numbers, tracking) | **Implemented, awaiting review** (2026-11-03). Public submission with an optional photo, random reference numbers, tracking with mobile-number verification, and read-only staff list/detail/photo access. |
 | 5 | AI integration and the human review screen | Pending |
 | 6 | Routing, assignment, and configuration modules | Pending |
 | 7 | Event request management | Pending |
@@ -38,6 +38,64 @@ The project owner made Laravel the official backend framework, replacing the ori
 12. **Old files removed.** The native PHP backend files and `schema.sql` / `seed.sql` were removed; they remain in git history.
 
 **Rule for the live database:** never run `migrate:fresh`, `migrate:refresh`, `db:wipe`, `DROP DATABASE`, or `TRUNCATE`.
+
+## Phase 4 — citizen concern submission and tracking (2026-11-03)
+
+**No schema change was needed.** The work reuses `concerns`, `attachments`, and `concern_status_history`. `reference_sequences` stays unused, because reference numbers are random.
+
+**Decisions approved by the project owner**
+1. Residents do not choose a category. The category comes from AI-assisted review plus human confirmation in Phase 5, as the research document describes.
+2. Reference numbers are random: `BA-C-YYYY-XXXXXXXX`, with 8 characters from a 32-symbol alphabet (about 40 bits). The UNIQUE index enforces uniqueness and a new number is drawn on a collision.
+3. Tracking requires the reference number plus the mobile number used at submission, both normalized. Mismatches return an identical 404.
+4. Name and Philippine mobile number are required; email is optional.
+
+**Backend**
+- `StoreConcernRequest`: validation, control-character stripping, an active-barangay check, and a photo rule set using `bail`.
+- `ConcernSubmissionService`: one transaction creates the concern, the first public history entry, and the attachment. It retries on a reference collision and deletes the stored file if the transaction fails.
+- `AttachmentStorageService`:
+  - re-encodes images with GD, which removes EXIF/GPS and rejects disguised files
+  - applies JPEG orientation first
+  - stores files as `concerns/{id}/{uuid}.{ext}` on the dedicated private `uploads` disk (`storage/app/private/uploads`, which `UPLOADS_ROOT` can override)
+- `ConcernTrackingService`: the 404 that does not reveal which part failed, `hash_equals`, and a failure limit per reference number. The `concern-track` route limiter adds a limit per IP.
+- `ConcernPolicy` and the `Concern::visibleTo()` scope:
+  - administrators and authorized personnel see every concern
+  - assigned personnel see only their current assignments
+  - every other role sees nothing
+- Staff endpoints: list (filters, pagination), detail (contact details, history), and photo download (scoped bindings and safe headers).
+- `config/barangayassist.php`: upload and rate-limit settings, also listed in `.env.example`.
+- `config/filesystems.php`:
+  - a new private `uploads` disk for resident attachments, with `throw => true` so storage failures surface instead of silently losing a photo
+  - `'serve' => false` on the `local` disk, which removes Laravel's signed `GET`/`PUT /storage/{path}` routes
+- **Error format fix.** An intentional 404 message (the tracking "no match") is kept. Unknown routes and missing models still get generic messages that do not leak paths or class names.
+
+**Frontend**
+- **Public pages**
+  - `/concerns/submit`: three sections, Zod validation that mirrors the server, a photo picker with preview, an emergency notice, a privacy note, and a confirmation screen with a copyable reference.
+  - `/concerns/track`: pre-filled from `?ref=`, a five-stage progress strip (Fig. 3.7), the public detail list, and the timeline.
+- **Staff pages**
+  - `/staff/concerns`: filters in the URL, a paged table.
+  - `/staff/concerns/:id`: contact details, the protected photo, a "not yet classified" notice, and history with visibility labels.
+  - The staff menu has a "Citizen Concerns" entry, and the dashboard links to the list when concerns exist.
+- **Shared pieces:** `FileInput`, `ConcernProgress`/`StatusTimeline`, `concernService`, the phone normalizer, and Manila-time date formatting.
+- **Config:** `vite.config.ts` accepts an optional `VITE_API_TARGET`; the default is unchanged.
+
+**Verification**
+- `php artisan test`: 74 tests, all pass. New tests: 18 for submission, 10 for tracking, 12 for staff access, and 2 isolation guards.
+- `bash backend/tests/Http/isolated-concern-flow.sh`: 26 real HTTP checks pass, including "real backend/storage unchanged". The live database checksums were unchanged.
+
+**Test isolation (added during the Phase 4 review)**
+- **`tests/TestCase.php` applies to every test:**
+  - It aborts unless the connection is in-memory SQLite, so the suite cannot run against `barangayassist_db` even if the environment is misconfigured.
+  - It replaces the `uploads` and `local` disks with a fresh directory under the system temp folder and deletes it after each test. `Storage::fake()` is no longer used, because it writes inside `backend/storage/framework/testing`; that is how one stray test photo ended up there.
+- **`tests/Feature/TestIsolationTest.php`** asserts both guarantees.
+- **`tests/Http/isolated-concern-flow.sh`** is the repeatable real HTTP check:
+  - It starts PHP's built-in server directly (not `artisan serve`), so all environment variables reach the app.
+  - Database, uploads (`UPLOADS_ROOT`), cache, sessions, and compiled views go into a temp directory; logs go to stderr.
+  - It snapshots `backend/storage` before and after and fails on any change, and deletes the temp directory on exit.
+- Isolated real HTTP and browser run: a temporary Laravel instance on a scratch SQLite database and a second Vite server, never `barangayassist_db`.
+  - Checked: CSRF 419, submission 201, validation 422, a disguised file rejected, case- and format-insensitive tracking, identical 404s, staff 401 → sign-in → list → detail.
+  - The photo is served with `nosniff`, CSP, and `no-store`, and the downloaded file contains no EXIF or GPS marker. The download returns 401 after logout.
+- Headless Edge driven over the DevTools protocol filled and submitted the forms, signed in, and passed 8 UI checks. Screenshots were reviewed at 1440px and 390px.
 
 ## Phase 3 — authentication and core backend (2026-11-03)
 
@@ -117,12 +175,20 @@ The project owner made Laravel the official backend framework, replacing the ori
 
 - **Brief exposure during the migration (resolved).** For about 15 minutes after the Laravel project was copied into `backend/`, Laragon's Apache served its files, including `.env`, before `backend/.htaccess` was added. `APP_KEY` was regenerated afterwards. No user data, sessions, or secrets other than the key existed at the time, and the database password is empty locally.
 - **Empty leftover folder.** `backend-laravel/` may still exist as an empty folder, because a Windows file handle (likely the editor's indexer) blocked its removal. It contains no files and is git-ignored. Delete it after closing VS Code.
-- **Scratch database.** `barangayassist_db_verify` was created to prove the migrations match. It is not used by the application. Delete it in phpMyAdmin whenever convenient; the migration rules prohibit Claude from dropping databases.
-- **Narrow-width screenshots.** Headless Edge enforces a minimum window width of about 500px, so screenshots below that appear cut off. A 600px render was verified; phone widths will be checked in device emulation during Phase 9.
+- **Scratch database (resolved).** `barangayassist_db_verify`, created to prove the migrations match, has since been removed by the project owner.
+- **Narrow-width screenshots.** Headless Edge enforces a minimum window width of about 500px when run with `--window-size`. Phase 4 screens were therefore checked at a true 390px using DevTools device emulation. Full responsive testing remains part of Phase 9.
 - **Fonts.** The Inter font loads from Google Fonts, with a system sans-serif fallback when offline.
-- **Placeholder routes.** `/concerns/submit`, `/concerns/track`, `/event-requests/submit`, and `/event-requests/track` show a clearly labelled "module not yet available" page.
-- **Bundle size.** The production JS bundle is 532 kB (168 kB gzipped), just over Vite's 500 kB advisory. Route-level code splitting should be added once the staff modules grow.
-- **The dashboard was not rendered visually** with a real signed-in session. Its API is covered by the tests and the HTTP checks above; the page itself needs checking in the browser after the first real sign-in.
+- **Placeholder routes.** `/event-requests/submit` and `/event-requests/track` show a clearly labelled "module not yet available" page.
+- **The landing page "Track a submission" panel (resolved).** It shows the concern reference example only when Citizen Concern is selected. For Event Request it shows neutral wording, because that format is defined in Phase 7.
+- **Test artifacts in `backend/storage` (resolved).** Earlier test runs left the following in the real storage folder:
+  - 1 photo and 10 cache files from the first isolated run (`artisan serve` ignores `LARAVEL_STORAGE_PATH`)
+  - 1 photo from `Storage::fake()`
+  - 1 file session from the Phase 3 isolated login test
+
+  All were verified as test data and deleted; the database was never affected. The tracked `storage/framework/testing/.gitignore` was restored. The isolation changes above prevent this from recurring.
+- **`storage/logs/laravel.log`** has one entry: the deliberate rollback-guard test on the scratch database (2026-11-03 21:59). It was left in place because it is the application log.
+- **Concern status stays "Submitted"** after submission. Moving to "For Review" belongs to the AI-assisted classification step (Phase 5).
+- **Bundle size.** The production JS bundle is about 568 kB (178 kB gzipped), over Vite's 500 kB advisory. Route-level code splitting is recommended before the staff modules grow further.
 
 ## API changes
 

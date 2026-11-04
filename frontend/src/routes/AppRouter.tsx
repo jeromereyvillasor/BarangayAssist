@@ -2,6 +2,10 @@ import { createBrowserRouter, RouterProvider, type RouteObject } from 'react-rou
 import { PublicLayout } from '../layouts/PublicLayout'
 import { StaffLayout } from '../layouts/StaffLayout'
 import { LoginPage } from '../pages/auth/LoginPage'
+import { ConcernSubmitPage } from '../pages/concerns/ConcernSubmitPage'
+import { ConcernTrackPage } from '../pages/concerns/ConcernTrackPage'
+import { ConcernDetailPage } from '../pages/personnel/concerns/ConcernDetailPage'
+import { ConcernListPage } from '../pages/personnel/concerns/ConcernListPage'
 import { DashboardPage } from '../pages/personnel/DashboardPage'
 import { DesignSystemPage } from '../pages/public/DesignSystemPage'
 import { LandingPage } from '../pages/public/LandingPage'
@@ -12,14 +16,8 @@ import { ProtectedRoute } from './ProtectedRoute'
 
 const publicRoutes: RouteObject[] = [
   { index: true, element: <LandingPage /> },
-  {
-    path: 'concerns/submit',
-    element: <ModulePendingPage title="Submit a Citizen Concern" description="Report a community concern to your barangay or the municipal LGU." phase="Phase 4 (Concern Management)" />,
-  },
-  {
-    path: 'concerns/track',
-    element: <ModulePendingPage title="Track a Citizen Concern" description="Check the status of a concern using its reference number." phase="Phase 4 (Concern Management)" />,
-  },
+  { path: 'concerns/submit', element: <ConcernSubmitPage /> },
+  { path: 'concerns/track', element: <ConcernTrackPage /> },
   {
     path: 'event-requests/submit',
     element: <ModulePendingPage title="Submit a Barangay Event Request" description="Request the evaluation of a planned barangay event or activity." phase="Phase 7 (Event Request Management)" />,
@@ -33,7 +31,11 @@ const publicRoutes: RouteObject[] = [
   { path: '*', element: <NotFoundPage /> },
 ]
 
-const staffRoutes: RouteObject[] = [{ index: true, element: <DashboardPage /> }]
+const staffRoutes: RouteObject[] = [
+  { index: true, element: <DashboardPage /> },
+  { path: 'concerns', element: <ConcernListPage /> },
+  { path: 'concerns/:concernId', element: <ConcernDetailPage /> },
+]
 
 const router = createBrowserRouter([
   { path: '/', element: <PublicLayout />, children: publicRoutes },

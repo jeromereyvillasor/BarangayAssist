@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { Button } from '../../components/common/Button'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Spinner } from '../../components/common/Spinner'
@@ -125,12 +126,14 @@ export function DashboardPage() {
             description="Counts by status. AI suggestions are advisory; every assignment is confirmed by authorized personnel."
           >
             <StatusStrip counts={data.concerns} labels={concernStatusLabels} />
-            {data.concerns.total === 0 && (
-              <EmptyNote>
-                {assignedOnly
-                  ? 'No concerns are assigned to you.'
-                  : 'No citizen concerns have been recorded. Online concern submission is not open yet.'}
-              </EmptyNote>
+            {data.concerns.total === 0 ? (
+              <EmptyNote>{assignedOnly ? 'No concerns are assigned to you.' : 'No citizen concerns have been submitted yet.'}</EmptyNote>
+            ) : (
+              <p className="mt-4 text-sm">
+                <Link to="/staff/concerns" className="font-medium">
+                  View {assignedOnly ? 'your assigned' : 'all'} concerns
+                </Link>
+              </p>
             )}
           </Section>
 

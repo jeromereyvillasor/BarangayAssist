@@ -1,5 +1,5 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
-import type { ApiFailure, ApiSuccess } from '../../types/api'
+import type { ApiFailure, ApiSuccess, Paginated, PaginationMeta } from '../../types/api'
 
 /**
  * Shared Axios instance. Requests go to /api on the same origin (proxied to
@@ -83,7 +83,20 @@ export async function apiGet<T>(url: string, params?: Record<string, unknown>): 
   }
 }
 
-/** POST helper that unwraps the { success, data } envelope. */
+/** GET helper for paginated lists; keeps the pagination meta. */
+export async function apiGetPaginated<T>(url: string, params?: Record<string, unknown>): Promise<Paginated<T>> {
+  try {
+    const response = await api.get<ApiSuccess<T[]> & { meta: PaginationMeta }>(url, { params })
+    return { data: response.data.data, meta: response.data.meta }
+  } catch (error) {
+    throw toApiError(error)
+  }
+}
+
+/**
+ * POST helper that unwraps the { success, data } envelope. A FormData body is
+ * sent as multipart/form-data (used for photo uploads).
+ */
 export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
   try {
     const response = await api.post<ApiSuccess<T>>(url, body)

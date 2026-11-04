@@ -16,7 +16,10 @@ interface NavItem {
 }
 
 /** Only modules that exist are listed; entries are added as each phase is delivered. */
-const navItems: NavItem[] = [{ to: '/staff', label: 'Dashboard', roles: ['administrator', 'authorized_personnel', 'assigned_personnel'] }]
+const navItems: NavItem[] = [
+  { to: '/staff', label: 'Dashboard', roles: ['administrator', 'authorized_personnel', 'assigned_personnel'] },
+  { to: '/staff/concerns', label: 'Citizen Concerns', roles: ['administrator', 'authorized_personnel', 'assigned_personnel'] },
+]
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -48,7 +51,7 @@ export function StaffLayout() {
       <ul className="space-y-0.5">
         {visibleItems.map((item) => (
           <li key={item.to}>
-            <NavLink to={item.to} end className={navLinkClass}>
+            <NavLink to={item.to} end={item.to === '/staff'} className={navLinkClass}>
               {item.label}
             </NavLink>
           </li>

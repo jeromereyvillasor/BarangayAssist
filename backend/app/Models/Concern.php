@@ -4,7 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,6 +35,27 @@ class Concern extends Model
             'classified_at' => 'datetime',
             'submitted_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Concerns the user may see in the staff workspace: administrators and
+     * authorized personnel see all; assigned personnel see only concerns
+     * currently assigned to them; any other role sees none.
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $user): void
+    {
+        if ($user->hasRole(Role::ADMINISTRATOR, Role::AUTHORIZED_PERSONNEL)) {
+            return;
+        }
+
+        if ($user->hasRole(Role::ASSIGNED_PERSONNEL)) {
+            $query->whereHas('currentAssignment.personnel', fn (Builder $q) => $q->where('user_id', $user->user_id));
+
+            return;
+        }
+
+        $query->whereRaw('1 = 0');
     }
 
     /** @return BelongsTo<User, $this> */

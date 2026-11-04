@@ -33,8 +33,21 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Private files are only served through permission-checked API controllers,
+            // so Laravel's signed /storage/{path} route stays disabled.
+            'serve' => false,
             'throw' => false,
+            'report' => false,
+        ],
+
+        // Resident attachments (concern photos). Private, never served directly.
+        // UPLOADS_ROOT lets isolated test servers keep files outside backend/storage.
+        'uploads' => [
+            'driver' => 'local',
+            'root' => env('UPLOADS_ROOT', storage_path('app/private/uploads')),
+            'visibility' => 'private',
+            'serve' => false,
+            'throw' => true,
             'report' => false,
         ],
 

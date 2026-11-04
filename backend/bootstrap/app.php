@@ -49,9 +49,22 @@ return Application::configure(basePath: dirname(__DIR__))
                 : $message;
         };
 
+        // Same idea for 404: keep intentional messages (e.g. the tracking "no match" text),
+        // but never leak route paths or model class names.
+        $notFoundMessage = static function (Throwable $e): string {
+            if ($e->getPrevious() instanceof ModelNotFoundException) {
+                return 'The requested resource was not found.';
+            }
+            $message = $e->getMessage();
+
+            return ($message === '' || str_starts_with($message, 'The route '))
+                ? 'The requested endpoint does not exist.'
+                : $message;
+        };
+
         // Every API error uses the same envelope as successful responses:
         //   { "success": false, "message": "...", "errors"?: { field: [messages] } }
-        $exceptions->render(function (Throwable $e, Request $request) use ($authorizationMessage) {
+        $exceptions->render(function (Throwable $e, Request $request) use ($authorizationMessage, $notFoundMessage) {
             if (! $request->is('api/*') && ! $request->expectsJson()) {
                 return null;
             }
@@ -62,7 +75,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 $e instanceof AuthorizationException,
                 $e instanceof AccessDeniedHttpException => [403, $authorizationMessage($e), []],
                 $e instanceof ModelNotFoundException => [404, 'The requested resource was not found.', []],
-                $e instanceof NotFoundHttpException => [404, 'The requested endpoint does not exist.', []],
+                $e instanceof NotFoundHttpException => [404, $notFoundMessage($e), []],
                 $e instanceof MethodNotAllowedHttpException => [405, 'This method is not allowed for the requested resource.', []],
                 $e instanceof TokenMismatchException,
                 $e instanceof HttpExceptionInterface && $e->getStatusCode() === 419 => [419, 'Your session has expired. Refresh the page and try again.', []],

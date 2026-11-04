@@ -83,6 +83,122 @@ Authentication: none. Returns active concern categories sorted by name.
 { "data": [ { "category_id": 1, "category_name": "Infrastructure", "description": "Roads, lights, facilities" } ], "success": true }
 ```
 
+### Public citizen concerns
+
+No account is needed. Both endpoints require the CSRF cookie (`GET /sanctum/csrf-cookie`) and the `X-XSRF-TOKEN` header.
+
+#### `POST /api/public/concerns`
+Submits a concern as `multipart/form-data` (research FR 1–3, Fig. 3.6). Rate limit: 5 per IP per 10 minutes (`CONCERN_SUBMIT_MAX`, `CONCERN_SUBMIT_DECAY_MINUTES`).
+
+| Field | Rules |
+|---|---|
+| `barangay_id` | required; an **active** barangay |
+| `submitter_name` | required, 2–150 characters |
+| `contact_number` | required; a Philippine mobile number (`0917 123 4567`, `+63 917…`, `639…`, `917…`), stored as `09XXXXXXXXX` |
+| `contact_email` | optional, valid email, lower-cased |
+| `location` | required, 3–255 characters |
+| `description` | required, 15–5,000 characters |
+| `photo` | optional; one JPG, PNG, or WebP; at most `UPLOAD_MAX_KB` (5,120 KB); at most 6,000 × 6,000 px |
+
+**Server-controlled fields.** Any value sent for `category_id`, `office_id`, `status`, `classified_by`, `user_id`, or `reference_no` is ignored:
+- `status` is always `submitted`.
+- `category_id`, `office_id`, and `classified_by` stay `null` until human review in later phases.
+
+**Photo handling.** The photo is re-encoded, which removes all metadata including EXIF GPS. It is stored on the private `uploads` disk (`backend/storage/app/private/uploads`) as `concerns/{id}/{uuid}.{ext}`.
+
+**Success (`201`).** Only what the resident needs is returned; no personal data is echoed:
+
+```json
+{ "success": true, "data": { "reference_no": "BA-C-2026-7K4MQ9XD", "status": "submitted", "submitted_at": "2026-11-03T23:50:03+08:00" } }
+```
+
+**Reference numbers.** The format is `BA-C-YYYY-XXXXXXXX`. The 8 characters are random (alphabet without 0/O/1/I), so references cannot be guessed by counting. Uniqueness is enforced by the database index, and a new number is drawn on a collision.
+
+Errors: `422` (field errors), `419` (CSRF), `429` (rate limit, with `Retry-After`).
+
+#### `POST /api/public/concerns/track`
+JSON body: `{ "reference_no": "...", "contact_number": "..." }`. The reference number is case-insensitive and spaces are ignored; the mobile number is normalized as above.
+
+Rate limits:
+- 10 lookups per IP per minute (`CONCERN_TRACK_PER_MINUTE`).
+- 5 failed lookups per reference number per 15 minutes (`CONCERN_TRACK_FAILURES`). While a reference is locked, even the correct number returns `429`.
+
+**Success (`200`).** The resident view (Fig. 3.7). It never includes the submitter's name, contact details, attachments, internal IDs, staff names, internal remarks, or AI data.
+
+```json
+{
+  "data": {
+    "reference_no": "BA-C-2026-7K4MQ9XD",
+    "status": "submitted",
+    "barangay": "Poblacion",
+    "location": "Purok 3, near the basketball court",
+    "description": "…",
+    "category": null,
+    "assigned_office": null,
+    "submitted_at": "2026-11-03T23:50:03+08:00",
+    "last_updated_at": "2026-11-03T23:50:03+08:00",
+    "timeline": [ { "status": "submitted", "remarks": "Concern received through the BarangayAssist public portal.", "is_resolution": false, "updated_at": "…" } ]
+  },
+  "success": true
+}
+```
+
+`category` and `assigned_office` stay `null` until authorized personnel confirm them. `timeline` contains only history entries marked `is_public`.
+
+**No match (`404`).** An unknown reference, a wrong mobile number, and a malformed reference all return the **same** body:
+
+```json
+{ "success": false, "message": "No concern matches that reference number and mobile number. Check both and try again." }
+```
+
+### Staff: citizen concerns
+
+All staff concern endpoints require a Sanctum session, an active account, and a staff role. `ConcernPolicy` decides which records each user may see:
+- `administrator` and `authorized_personnel` see every concern.
+- `assigned_personnel` see only concerns currently assigned to them. Assignment arrives in Phase 6, so this is empty for now.
+
+Phase 4 is read-only: there is no classification, routing, assignment, or status change.
+
+#### `GET /api/staff/concerns`
+Paginated list, newest first. Contact details are not included.
+
+**Query parameters:**
+
+| Parameter | Rule |
+|---|---|
+| `status` | one of the five concern statuses |
+| `barangay_id` | an existing barangay |
+| `search` | part of a reference number |
+| `from`, `to` | `Y-m-d`; `to` must not be before `from` |
+| `per_page` | 5–50 (default 15) |
+| `page` | page number |
+
+The response is `{ "data": [ … ], "links": { … }, "meta": { "current_page", "last_page", "per_page", "total", "from", "to", … }, "success": true }`.
+
+Each item has `concern_id`, `reference_no`, `status`, `barangay`, `location`, `description_excerpt`, `category`, `office`, `has_attachment`, and `submitted_at`. Errors: `401`, `403`, `422` (invalid filter).
+
+#### `GET /api/staff/concerns/{concern}`
+Full record for users who pass `ConcernPolicy::view`. Includes:
+- `submitter { name, contact_number, contact_email }`
+- `attachments[]` with a download `url`; the storage path is never exposed
+- every `history` entry, with `updated_by` (staff name or `null` for system entries) and `is_public`
+
+Errors: `401`, `403`, `404` ("The requested resource was not found.").
+
+#### `GET /api/staff/concerns/{concern}/attachments/{attachment}`
+Streams the private photo after the same policy check. The route uses scoped bindings: an attachment ID that belongs to another concern is a `404`.
+
+Response headers:
+- `Content-Type` (the stored image type)
+- `Content-Disposition: inline`
+- `X-Content-Type-Options: nosniff`
+- `Content-Security-Policy: default-src 'none'; sandbox`
+- `Cache-Control: no-store, private`
+
+Errors: `401`, `403`, `404` (including "The attachment file is not available." when the file is missing).
+
+**Private storage.** Photos live on the private `uploads` disk, which is never served directly. Laravel's built-in `/storage/{path}` route is also disabled for the `local` disk (`'serve' => false`), so this permission-checked endpoint is the only way to retrieve a photo.
+
 ### Authentication
 
 #### `GET /sanctum/csrf-cookie`
@@ -169,4 +285,4 @@ Errors: `401` when not signed in; `403` for other roles.
 
 ## Planned (not yet implemented)
 
-Concerns and tracking (Phase 4), AI classification and review (Phase 5), configuration and assignment (Phase 6), event requests (Phase 7), and reports (Phase 8) will be documented here as they are built.
+AI classification and review (Phase 5), configuration and assignment (Phase 6), event requests (Phase 7), and reports (Phase 8) will be documented here as they are built.
