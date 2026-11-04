@@ -8,7 +8,7 @@ import { Field } from '../../../components/forms/Field'
 import { Input, Select } from '../../../components/forms/controls'
 import { DataTable, type Column } from '../../../components/tables/DataTable'
 import { useAsync } from '../../../hooks/useAsync'
-import { lookupService } from '../../../services/api/lookups'
+import { staffService } from '../../../services/api/staff'
 import { concernService } from '../../../services/concerns/concernService'
 import { useAuthStore } from '../../../store/authStore'
 import type { StaffConcernFilters, StaffConcernListItem } from '../../../types/concern'
@@ -44,7 +44,8 @@ export function ConcernListPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const assignedOnly = useAuthStore((s) => s.user?.role.role_key === 'assigned_personnel')
-  const barangays = useAsync(lookupService.barangays)
+  // Includes inactive barangays, so concerns submitted before a barangay was deactivated stay filterable.
+  const barangays = useAsync(staffService.barangays)
 
   const filters: StaffConcernFilters = {
     status: (params.get('status') ?? '') as ConcernStatus | '',
@@ -112,6 +113,7 @@ export function ConcernListPage() {
               {barangays.data?.map((b) => (
                 <option key={b.barangay_id} value={b.barangay_id}>
                   {b.barangay_name}
+                  {b.status === 'inactive' ? ' (inactive)' : ''}
                 </option>
               ))}
             </Select>

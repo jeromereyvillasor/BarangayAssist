@@ -9,9 +9,9 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 1 | Requirements review and project foundation | **Complete** (moved to Laravel on 2026-11-03, see below) |
 | 2 | UI/UX design system and public landing page | **Complete.** Tokens, core components, landing page, and the staff workspace layout. |
 | 3 | Database and core backend (authentication, authorization) | **Complete** (2026-11-03). Sanctum cookie sign-in, logout, current user, rate limiting, attempt logging, role-protected routes, the Staff Login page, and the staff dashboard. Record-level policies arrive with the first record endpoints (Phase 4). |
-| 4 | Concern management (submission, reference numbers, tracking) | **Implemented, awaiting review** (2026-11-03). Public submission with an optional photo, random reference numbers, tracking with mobile-number verification, and read-only staff list/detail/photo access. |
-| 5 | AI integration and the human review screen | Pending |
-| 6 | Routing, assignment, and configuration modules | Pending |
+| 4 | Concern management (submission, reference numbers, tracking) | **Complete** (2026-11-04). Public submission with an optional photo, random reference numbers, tracking with mobile-number verification, and read-only staff list/detail/photo access. |
+| 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Implemented, awaiting review** (2026-11-04). Administrator-only API and pages; no schema changes. |
+| 6 | AI-assisted classification, routing review, and human-confirmed assignment | Pending. Configuration was moved before AI because the AI may only recommend configured destinations. |
 | 7 | Event request management | Pending |
 | 8 | Status management and summary reports | Pending |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
@@ -39,12 +39,71 @@ The project owner made Laravel the official backend framework, replacing the ori
 
 **Rule for the live database:** never run `migrate:fresh`, `migrate:refresh`, `db:wipe`, `DROP DATABASE`, or `TRUNCATE`.
 
+## Phase 5 — administrative configuration (2026-11-04)
+
+**Scope** (research FR "manage barangay records, offices, users, concern categories, and routing destinations", Figure 3.11, methodology step 6): offices, staff accounts, personnel, routing destinations, concern categories, and barangays. **No schema change**: the existing `offices`, `personnel`, `routing_destinations`, `users`, `concern_categories`, and `barangays` tables cover the scope.
+
+**Project-owner decisions**
+1. **No departments table.** The research document never mentions departments. Municipal offices and operational groups are `offices` with no barangay; barangay offices have one. A department tier is added only if the LGU confirms it.
+2. All six configuration areas are included.
+3. Optional migrations were deferred: a configuration audit log, a forced password change, and database-level uniqueness for every-barangay routing rules. Duplicates are prevented by application validation and tests instead.
+4. **Administrator accounts are command-line only** (`create-admin`). The web interface creates and edits only Authorized Personnel and Assigned Personnel. Administrator and resident accounts are read-only on the web, which also makes self-lockout impossible.
+
+**Backend**
+- All configuration routes are under `/api/admin/*` with `auth:sanctum`, `active`, and `role:administrator`. Each model also has an administrator-only policy (`AdministratorOnly` trait; `UserPolicy` adds the managed-role rule). For accounts, the policy check runs in the form request's `authorize()`, before validation, so a non-editable account is always a 403.
+- There are **no delete routes**: records are deactivated, which keeps history and foreign keys intact.
+- Business rules enforced in form requests:
+  - **Offices:** name unique within its barangay or among municipal offices (case-insensitive, covering the NULL gap in MySQL's unique index); only active barangays for new links; an office with personnel or routing rules cannot move to another barangay.
+  - **Personnel:** the account must have a staff role and be active, and the office must be active; one link per account and office; account and office are fixed after creation (assignment history will refer to these records); reactivation requires an active account and office.
+  - **Routing destinations:**
+    - active category, office, and barangay for new or changed links
+    - a barangay office only receives its own barangay's concerns
+    - default personnel must be active, have an active account, and belong to the rule's office
+    - one rule per category, office, and barangay scope, including the every-barangay (NULL) case
+  - **Categories and barangays:** case-insensitive unique names. An inactive barangay disappears from the public forms.
+- `RoutingConfigurationService` lists the usable destinations for a concern: active rules with an active category and office, barangay-specific rules first. It also calculates coverage per category. Phase 6 will reuse it to limit AI suggestions and reviewer choices. The read-only `/coverage` and `/preview` endpoints expose this to administrators.
+- Shared role constants: `Role::STAFF_ROLES` and `Role::MANAGED_STAFF_ROLES`, now also used by `AuthService` and `create-staff`.
+
+**Frontend**
+- An administrator-only "Configuration" menu group with six pages under `/staff/admin/*`, each also wrapped in `ProtectedRoute roles={['administrator']}`. The server enforces the same rules.
+- Each page uses the existing design: page header, filter bar, `DataTable`, add/edit in a modal (React Hook Form with Zod, server field errors shown on the field), and a confirmation dialog explaining what deactivation does.
+- The routing page adds a coverage table and a read-only "Check routing" preview. The dashboard's configuration-readiness rows link to the pages.
+- **Shared pieces:** `adminService`, `apiPatch`, `StatusBadge`, `FormModal`, `Pagination`, `useConfigList`, and `applyServerErrors`.
+
+**Test isolation improvement:** `phpunit.xml` now sets `LOG_CHANNEL=null`. Before this, a test that triggered an error wrote to the real `storage/logs/laravel.log`, as the two `testing.ERROR` lines dated 2026-11-04 20:46:47 show. The existing log was left untouched.
+
+**Stabilization pass after the final review (2026-11-04)**
+- **M1 — sessions end on password reset and deactivation.** `SessionTerminationService` deletes the user's rows from the sessions table. It only applies to the `database` session driver, the configured default; with other drivers it does nothing. It runs in the same transaction as the password reset, and when an active account is set to `inactive` or `locked`. Other edits keep sessions.
+  - **Behaviour change:** a deactivated user's next request is now `401` (signed out) instead of `403`, and signing in again returns `403` "This account is not active."
+- **m1** — the routing preview option now reads "No specific barangay (municipality-wide rules only)". The behaviour is unchanged.
+- **m2** — rules scoped to an inactive barangay are excluded from `RoutingConfigurationService::usableRules()`, and therefore from the preview, coverage, and Phase 6 routing. The resource's `usable` flag applies the same rule. Municipality-wide rules are unaffected.
+- **m3** — `GET /api/staff/barangays` returns every barangay, including inactive ones, so the staff concern list can filter concerns from a deactivated barangay. The public form still uses the active-only list.
+- **m6** — status filters are validated per list: `locked` is accepted only for staff accounts.
+- **m7** — stale "Phase 5" labels that referred to the AI work now say Phase 6.
+- **m8** — row actions on the six configuration pages have record-specific accessible names.
+- **m9** — the error alert on each configuration page has a "Try again" button, using the list's existing `reload`.
+- **m10** — the access-restricted panel offers "Back to dashboard" to signed-in staff (still "Return to the public site" for anyone else), and no longer forces full screen height. Route protection is unchanged.
+- **m11** — the six configuration pages are lazy-loaded (`React.lazy` inside the administrator `ProtectedRoute`, so their code is only requested for administrators). The main bundle went from 619.21 kB (186.05 kB gzipped) to 573.65 kB (179.59 kB gzipped). It is still above Vite's 500 kB advisory, because the rest is shared libraries.
+
+**Phase 6 preparation — required checks for assignment (m5).** Deactivation does not cascade: deactivating an office or an account leaves its personnel records `active`. Before a concern is assigned to a personnel record, Phase 6 must check **all three**:
+1. the personnel record is active
+2. its office is active
+3. its user account is active
+
+Relying on the personnel status alone is not enough. `RoutingConfigurationService::usableDefaultPersonnel()` already checks the record and account, and only offers rules whose office is active.
+
+**Verification**
+- `php artisan test`: 166 tests, 1,513 assertions, all pass. Of these, 51 are configuration tests, 13 were added in the stabilization pass, and the route-discovery test automatically covers the 22 new admin routes for the JSON 401.
+- `bash backend/tests/Http/isolated-admin-config-flow.sh`: 47 real HTTP checks pass, including a password reset and a deactivation signing out a real session, Authorized and Assigned Personnel refused, CSRF 419, no web-created administrators, deactivation taking effect on the next request, no deletion, and "real backend/storage unchanged".
+- Browser check on an isolated stack (scratch SQLite, Vite on its own port), driven over the DevTools protocol: 12 checks pass. They include adding an office through the form, the duplicate error shown on the field, the routing preview, 390px with no horizontal scroll, and the Configuration menu hidden from and refused to Authorized Personnel.
+- The live `barangayassist_db` checksums are unchanged. No offices, personnel, or routing rules were created in it.
+
 ## Phase 4 — citizen concern submission and tracking (2026-11-03)
 
 **No schema change was needed.** The work reuses `concerns`, `attachments`, and `concern_status_history`. `reference_sequences` stays unused, because reference numbers are random.
 
 **Decisions approved by the project owner**
-1. Residents do not choose a category. The category comes from AI-assisted review plus human confirmation in Phase 5, as the research document describes.
+1. Residents do not choose a category. The category comes from AI-assisted review plus human confirmation in Phase 6, as the research document describes.
 2. Reference numbers are random: `BA-C-YYYY-XXXXXXXX`, with 8 characters from a 32-symbol alphabet (about 40 bits). The UNIQUE index enforces uniqueness and a new number is drawn on a collision.
 3. Tracking requires the reference number plus the mobile number used at submission, both normalized. Mismatches return an identical 404.
 4. Name and Philippine mobile number are required; email is optional.
@@ -192,8 +251,8 @@ The project owner made Laravel the official backend framework, replacing the ori
 
   All were verified as test data and deleted; the database was never affected. The tracked `storage/framework/testing/.gitignore` was restored. The isolation changes above prevent this from recurring.
 - **`storage/logs/laravel.log`** has one entry: the deliberate rollback-guard test on the scratch database (2026-11-03 21:59). It was left in place because it is the application log.
-- **Concern status stays "Submitted"** after submission. Moving to "For Review" belongs to the AI-assisted classification step (Phase 5).
-- **Bundle size.** The production JS bundle is about 568 kB (178 kB gzipped), over Vite's 500 kB advisory. Route-level code splitting is recommended before the staff modules grow further.
+- **Concern status stays "Submitted"** after submission. Moving to "For Review" belongs to the AI-assisted classification step (Phase 6).
+- **Bundle size.** After lazy-loading the configuration pages, the main JS bundle is 573.65 kB (179.59 kB gzipped), still over Vite's 500 kB advisory. Most of it is shared libraries (React, React Router, Zod, React Hook Form, Axios, date-fns). Further splitting is a later decision.
 
 ## API changes
 

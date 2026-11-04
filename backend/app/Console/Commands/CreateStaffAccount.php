@@ -16,7 +16,7 @@ use Illuminate\Validation\Rule;
 class CreateStaffAccount extends Command
 {
     /** Roles this command may assign. */
-    public const ALLOWED_ROLES = [Role::AUTHORIZED_PERSONNEL, Role::ASSIGNED_PERSONNEL];
+    public const ALLOWED_ROLES = Role::MANAGED_STAFF_ROLES;
 
     protected $signature = 'barangayassist:create-staff
                             {name? : Full name of the staff member}

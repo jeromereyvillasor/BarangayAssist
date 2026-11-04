@@ -15,10 +15,35 @@ interface NavItem {
   roles: RoleKey[]
 }
 
+interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+const STAFF: RoleKey[] = ['administrator', 'authorized_personnel', 'assigned_personnel']
+const ADMIN: RoleKey[] = ['administrator']
+
 /** Only modules that exist are listed; entries are added as each phase is delivered. */
-const navItems: NavItem[] = [
-  { to: '/staff', label: 'Dashboard', roles: ['administrator', 'authorized_personnel', 'assigned_personnel'] },
-  { to: '/staff/concerns', label: 'Citizen Concerns', roles: ['administrator', 'authorized_personnel', 'assigned_personnel'] },
+const navGroups: NavGroup[] = [
+  {
+    label: 'Staff workspace',
+    items: [
+      { to: '/staff', label: 'Dashboard', roles: STAFF },
+      { to: '/staff/concerns', label: 'Citizen Concerns', roles: STAFF },
+    ],
+  },
+  {
+    // Shown to administrators only; the server enforces the same rule on every request.
+    label: 'Configuration',
+    items: [
+      { to: '/staff/admin/offices', label: 'Offices', roles: ADMIN },
+      { to: '/staff/admin/accounts', label: 'Staff Accounts', roles: ADMIN },
+      { to: '/staff/admin/personnel', label: 'Personnel', roles: ADMIN },
+      { to: '/staff/admin/routing', label: 'Routing Destinations', roles: ADMIN },
+      { to: '/staff/admin/categories', label: 'Concern Categories', roles: ADMIN },
+      { to: '/staff/admin/barangays', label: 'Barangays', roles: ADMIN },
+    ],
+  },
 ]
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -33,7 +58,9 @@ export function StaffLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
 
-  const visibleItems = navItems.filter((item) => hasRole(...item.roles))
+  const visibleGroups = navGroups
+    .map((group) => ({ ...group, items: group.items.filter((item) => hasRole(...item.roles)) }))
+    .filter((group) => group.items.length > 0)
 
   async function handleSignOut() {
     setSigningOut(true)
@@ -47,16 +74,21 @@ export function StaffLayout() {
   }
 
   const nav = (
-    <nav aria-label="Staff" onClick={(e) => (e.target as HTMLElement).closest('a') && setMenuOpen(false)}>
-      <ul className="space-y-0.5">
-        {visibleItems.map((item) => (
-          <li key={item.to}>
-            <NavLink to={item.to} end={item.to === '/staff'} className={navLinkClass}>
-              {item.label}
-            </NavLink>
-          </li>
-        ))}
-      </ul>
+    <nav aria-label="Staff" onClick={(e) => (e.target as HTMLElement).closest('a') && setMenuOpen(false)} className="space-y-5">
+      {visibleGroups.map((group) => (
+        <div key={group.label}>
+          <p className="text-eyebrow mb-2 px-4 text-ink-muted">{group.label}</p>
+          <ul className="space-y-0.5">
+            {group.items.map((item) => (
+              <li key={item.to}>
+                <NavLink to={item.to} end={item.to === '/staff'} className={navLinkClass}>
+                  {item.label}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </nav>
   )
 
@@ -68,7 +100,6 @@ export function StaffLayout() {
           <BrandMark />
         </div>
         <div className="flex-1 py-4">
-          <p className="text-eyebrow mb-2 px-4 text-ink-muted">Staff workspace</p>
           {nav}
         </div>
         <div className="border-t border-line px-4 py-3 text-sm">

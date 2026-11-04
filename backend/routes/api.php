@@ -1,5 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\BarangayController;
+use App\Http\Controllers\Api\Admin\ConcernCategoryController;
+use App\Http\Controllers\Api\Admin\LookupController;
+use App\Http\Controllers\Api\Admin\OfficeController;
+use App\Http\Controllers\Api\Admin\PersonnelController;
+use App\Http\Controllers\Api\Admin\RoutingDestinationController;
+use App\Http\Controllers\Api\Admin\StaffAccountController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\Public\ConcernSubmissionController;
@@ -8,6 +15,7 @@ use App\Http\Controllers\Api\PublicLookupController;
 use App\Http\Controllers\Api\Staff\ConcernAttachmentController;
 use App\Http\Controllers\Api\Staff\ConcernController;
 use App\Http\Controllers\Api\Staff\OverviewController;
+use App\Http\Controllers\Api\Staff\StaffLookupController;
 use App\Models\Role;
 use Illuminate\Support\Facades\Route;
 
@@ -39,9 +47,45 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         ->prefix('staff')
         ->group(function () {
             Route::get('/overview', OverviewController::class);
+            Route::get('/barangays', [StaffLookupController::class, 'barangays']);
 
             Route::get('/concerns', [ConcernController::class, 'index']);
             Route::get('/concerns/{concern}', [ConcernController::class, 'show']);
             Route::get('/concerns/{concern}/attachments/{attachment}', ConcernAttachmentController::class)->scopeBindings();
+        });
+
+    // Administrative configuration (LGU Administrators only; each record type also has
+    // an administrator-only policy). There are no delete routes: records are deactivated.
+    Route::middleware('role:'.Role::ADMINISTRATOR)
+        ->prefix('admin')
+        ->group(function () {
+            Route::get('/lookups', LookupController::class);
+
+            Route::get('/offices', [OfficeController::class, 'index']);
+            Route::post('/offices', [OfficeController::class, 'store']);
+            Route::patch('/offices/{office}', [OfficeController::class, 'update']);
+
+            Route::get('/users', [StaffAccountController::class, 'index']);
+            Route::post('/users', [StaffAccountController::class, 'store']);
+            Route::patch('/users/{user}', [StaffAccountController::class, 'update']);
+            Route::post('/users/{user}/password', [StaffAccountController::class, 'resetPassword']);
+
+            Route::get('/personnel', [PersonnelController::class, 'index']);
+            Route::post('/personnel', [PersonnelController::class, 'store']);
+            Route::patch('/personnel/{personnel}', [PersonnelController::class, 'update']);
+
+            Route::get('/routing-destinations', [RoutingDestinationController::class, 'index']);
+            Route::get('/routing-destinations/coverage', [RoutingDestinationController::class, 'coverage']);
+            Route::get('/routing-destinations/preview', [RoutingDestinationController::class, 'preview']);
+            Route::post('/routing-destinations', [RoutingDestinationController::class, 'store']);
+            Route::patch('/routing-destinations/{routingDestination}', [RoutingDestinationController::class, 'update']);
+
+            Route::get('/categories', [ConcernCategoryController::class, 'index']);
+            Route::post('/categories', [ConcernCategoryController::class, 'store']);
+            Route::patch('/categories/{category}', [ConcernCategoryController::class, 'update']);
+
+            Route::get('/barangays', [BarangayController::class, 'index']);
+            Route::post('/barangays', [BarangayController::class, 'store']);
+            Route::patch('/barangays/{barangay}', [BarangayController::class, 'update']);
         });
 });

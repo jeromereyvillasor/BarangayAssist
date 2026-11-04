@@ -21,6 +21,16 @@ class Role extends Model
 
     public const RESIDENT = 'resident';
 
+    /** Roles that may sign in to the staff workspace. */
+    public const STAFF_ROLES = [self::ADMINISTRATOR, self::AUTHORIZED_PERSONNEL, self::ASSIGNED_PERSONNEL];
+
+    /**
+     * Roles that administrators may create and edit from the web interface and the
+     * create-staff command. Administrator accounts are created only with the
+     * create-admin command; resident accounts are not part of the staff workspace.
+     */
+    public const MANAGED_STAFF_ROLES = [self::AUTHORIZED_PERSONNEL, self::ASSIGNED_PERSONNEL];
+
     /** @return HasMany<User, $this> */
     public function users(): HasMany
     {

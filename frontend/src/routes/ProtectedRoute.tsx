@@ -4,7 +4,7 @@ import { Button, ButtonLink } from '../components/common/Button'
 import { Spinner } from '../components/common/Spinner'
 import { Alert } from '../components/feedback/Alert'
 import { useAuthStore } from '../store/authStore'
-import type { RoleKey } from '../types/auth'
+import { STAFF_ROLES, type RoleKey } from '../types/auth'
 
 interface ProtectedRouteProps {
   /** Roles allowed to view this route. The server enforces the same rules on every API call. */
@@ -53,17 +53,21 @@ export function ProtectedRoute({ roles, children }: ProtectedRouteProps) {
   }
 
   if (!hasRole(...roles)) {
+    // Staff who lack this page's role are already inside the staff workspace
+    // (e.g. Authorized Personnel opening a configuration page): send them back
+    // to their dashboard. Anyone else returns to the public site.
+    const isStaff = hasRole(...STAFF_ROLES)
     return (
-      <FullPageMessage>
+      <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">
         <div className="w-full max-w-md border border-line bg-surface p-6">
           <p className="text-eyebrow text-brand">Access restricted</p>
           <h1 className="text-heading mt-1">You do not have access to this page</h1>
           <p className="mt-2 text-sm text-ink-muted">Your account role does not include this part of the staff workspace.</p>
-          <ButtonLink to="/" variant="secondary" className="mt-5">
-            Return to the public site
+          <ButtonLink to={isStaff ? '/staff' : '/'} variant="secondary" className="mt-5">
+            {isStaff ? 'Back to dashboard' : 'Return to the public site'}
           </ButtonLink>
         </div>
-      </FullPageMessage>
+      </div>
     )
   }
 

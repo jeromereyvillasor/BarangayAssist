@@ -93,6 +93,16 @@ export async function apiGetPaginated<T>(url: string, params?: Record<string, un
   }
 }
 
+/** PATCH helper that unwraps the { success, data } envelope. */
+export async function apiPatch<T>(url: string, body?: unknown): Promise<T> {
+  try {
+    const response = await api.patch<ApiSuccess<T>>(url, body)
+    return response.data.data
+  } catch (error) {
+    throw toApiError(error)
+  }
+}
+
 /**
  * POST helper that unwraps the { success, data } envelope. A FormData body is
  * sent as multipart/form-data (used for photo uploads).

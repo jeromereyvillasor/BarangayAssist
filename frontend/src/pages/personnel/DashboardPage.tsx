@@ -44,13 +44,13 @@ function EmptyNote({ children }: { children: ReactNode }) {
 }
 
 function ConfigurationSection({ configuration }: { configuration: NonNullable<StaffOverview['configuration']> }) {
-  const rows: Array<[string, number, string]> = [
-    ['Barangays', configuration.barangays, 'Active barangays residents can select'],
-    ['Concern categories', configuration.categories, 'Categories available for classification'],
-    ['Offices', configuration.offices, 'Barangay offices and operational groups'],
-    ['Personnel', configuration.personnel, 'Staff linked to an office'],
-    ['Routing destinations', configuration.routing_destinations, 'Category-to-office routing rules'],
-    ['Active staff accounts', configuration.staff_accounts, 'Accounts that can sign in'],
+  const rows: Array<[string, number, string, string]> = [
+    ['Barangays', configuration.barangays, 'Active barangays residents can select', '/staff/admin/barangays'],
+    ['Concern categories', configuration.categories, 'Categories available for classification', '/staff/admin/categories'],
+    ['Offices', configuration.offices, 'Barangay offices and operational groups', '/staff/admin/offices'],
+    ['Personnel', configuration.personnel, 'Staff linked to an office', '/staff/admin/personnel'],
+    ['Routing destinations', configuration.routing_destinations, 'Category-to-office routing rules', '/staff/admin/routing'],
+    ['Active staff accounts', configuration.staff_accounts, 'Accounts that can sign in', '/staff/admin/accounts'],
   ]
   const routingNotReady = configuration.offices === 0 || configuration.personnel === 0 || configuration.routing_destinations === 0
 
@@ -58,8 +58,8 @@ function ConfigurationSection({ configuration }: { configuration: NonNullable<St
     <Section title="Configuration readiness" description="Records the system needs before concerns can be routed and assigned.">
       {routingNotReady && (
         <Alert tone="warning" title="Routing is not configured yet" className="mb-5 max-w-3xl">
-          Concerns cannot be routed or assigned until offices, personnel, and routing destinations are recorded. These must be confirmed with the
-          LGU. The screens for managing them are not available yet.
+          Concerns cannot be routed or assigned until offices, personnel, and routing destinations are recorded. Enter only records confirmed by
+          the LGU, using the Configuration pages.
         </Alert>
       )}
       <div className="overflow-x-auto border border-line bg-surface">
@@ -72,9 +72,11 @@ function ConfigurationSection({ configuration }: { configuration: NonNullable<St
             </tr>
           </thead>
           <tbody>
-            {rows.map(([label, count, purpose]) => (
+            {rows.map(([label, count, purpose, href]) => (
               <tr key={label} className="border-b border-line last:border-b-0">
-                <td className="px-4 py-2.5 font-medium">{label}</td>
+                <td className="px-4 py-2.5 font-medium">
+                  <Link to={href}>{label}</Link>
+                </td>
                 <td className={`px-4 py-2.5 text-right tabular-nums ${count === 0 ? 'font-semibold text-warning' : ''}`}>{count}</td>
                 <td className="hidden px-4 py-2.5 text-ink-muted sm:table-cell">{purpose}</td>
               </tr>

@@ -28,7 +28,7 @@ class StaffConcernDetailResource extends JsonResource
                 'contact_number' => $this->contact_number,
                 'contact_email' => $this->contact_email,
             ],
-            // Final human-confirmed decision; empty until review (Phase 5).
+            // Final human-confirmed decision; empty until review (Phase 6).
             'category' => $this->category?->category_name,
             'office' => $this->office?->office_name,
             'classified_at' => $this->classified_at?->toAtomString(),

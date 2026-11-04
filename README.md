@@ -39,8 +39,8 @@ Final_BarangayAssist/
 │   │   ├── Http/Requests/       form request validation (Auth, Concerns, Staff)
 │   │   ├── Http/Resources/      API response shapes
 │   │   ├── Models/              Eloquent models for every table
-│   │   ├── Policies/            ConcernPolicy (record-level authorization)
-│   │   ├── Services/            auth, overview, concern submission/tracking, storage
+│   │   ├── Policies/            ConcernPolicy, administrator-only configuration policies
+│   │   ├── Services/            auth, overview, concern submission/tracking, storage, routing configuration
 │   │   └── Support/             BaselineMigration, PhoneNumber
 │   ├── database/migrations/     the database schema (source of truth)
 │   ├── database/seeders/        roles, barangays, categories (idempotent)
@@ -159,13 +159,16 @@ cd backend
 php artisan test
 ```
 
-Tests run against an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`. `tests/TestCase.php` enforces this: a test aborts if the connection is anything else. Every test also gets private disks in a temporary folder that is deleted afterwards, so nothing is written to `backend/storage`.
+Tests run against an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`. `tests/TestCase.php` enforces this: a test aborts if the connection is anything else. Every test also gets private disks in a temporary folder that is deleted afterwards, and test logging goes to the `null` channel, so nothing is written to `backend/storage`.
 
 Isolated real HTTP check for the citizen concern workflow (Git Bash). It starts a throwaway server on port 8010 with its own SQLite database, uploads folder, cache, and sessions in a temp directory, and fails if `backend/storage` changes:
 
 ```bash
 bash backend/tests/Http/isolated-concern-flow.sh
+bash backend/tests/Http/isolated-admin-config-flow.sh
 ```
+
+The second script checks the administrative configuration workflow (offices, staff accounts, personnel, routing, categories, barangays) and its access rules in the same isolated way.
 
 Frontend checks:
 
@@ -185,7 +188,7 @@ npm run lint
 | `DB_*` | MySQL connection (`barangayassist_db`) |
 | `SANCTUM_STATEFUL_DOMAINS` | Frontend origins allowed to use cookie authentication |
 | `SESSION_DRIVER` | `database` (the `sessions` table) |
-| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS` | AI classification service (Phase 5). The key is read only by Laravel and is never sent to the browser. |
+| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS` | AI classification service (Phase 6). The key is read only by Laravel and is never sent to the browser. |
 | `UPLOAD_DISK`, `UPLOADS_ROOT` | Private disk for resident photos (`uploads`); `UPLOADS_ROOT` overrides its folder, for example for isolated test servers |
 | `UPLOAD_MAX_KB`, `UPLOAD_MAX_DIMENSION` | Maximum photo size (5,120 KB) and dimensions (6,000 px) |
 | `CONCERN_SUBMIT_*`, `CONCERN_TRACK_*` | Rate limits for public concern submission and tracking |

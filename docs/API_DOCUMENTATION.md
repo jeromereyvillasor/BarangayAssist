@@ -159,6 +159,9 @@ All staff concern endpoints require a Sanctum session, an active account, and a 
 
 Phase 4 is read-only: there is no classification, routing, assignment, or status change.
 
+#### `GET /api/staff/barangays`
+Every barangay, **including inactive ones**, with `barangay_id`, `barangay_name`, and `status`, for filtering existing concerns. Requires a Sanctum session and a staff role. The public form keeps using the active-only `GET /api/public/barangays`.
+
 #### `GET /api/staff/concerns`
 Paginated list, newest first. Contact details are not included.
 
@@ -283,6 +286,82 @@ Authentication: Sanctum session, an active account, and the `administrator`, `au
 
 Errors: `401` when not signed in; `403` for other roles.
 
+### Administrative configuration (Phase 5)
+
+Every endpoint below requires a Sanctum session, an active account, and the **`administrator`** role. Each record type also has an administrator-only policy.
+
+- Other roles get `403`; signed-out requests get the JSON `401`.
+- `POST` and `PATCH` need the CSRF header.
+- **There are no delete endpoints.** Records are deactivated with `PATCH {"status": "inactive"}` (accounts use `account_status`), which keeps history intact.
+- **Paginated lists** (`offices`, `users`, `personnel`, `routing-destinations`) accept `search`, `status`, `page`, and `per_page` (5–100, default 25), and return `data`, `links`, and `meta`.
+- **`status` filter values per list:** `users` accepts `active`, `inactive`, or `locked`; every other list accepts only `active` or `inactive`. Any other value is a `422`.
+- **`categories` and `barangays`** return every matching record without pagination.
+
+#### `GET /api/admin/lookups`
+Options for the configuration forms: `roles` (with `assignable`, true only for `authorized_personnel` and `assigned_personnel`), `barangays`, `categories`, `offices`, `staff_accounts`, and `personnel`. Every record includes its status. The response never includes password data.
+
+#### Offices: `GET` / `POST /api/admin/offices`, `PATCH /api/admin/offices/{office}`
+
+| Field | Rules |
+|---|---|
+| `office_name` | 2–150 characters; unique within its barangay, or among municipal offices (case-insensitive) |
+| `barangay_id` | `null` for a municipal office or operational group; a new link must be an active barangay; cannot change once the office has personnel or routing rules |
+| `description` | optional, up to 255 characters |
+| `status` | `active` or `inactive` |
+
+- **List filter:** `barangay` (`municipal` or a barangay ID).
+- **Response:** includes `level` (`municipal` or `barangay`), `active_personnel_count`, and `active_routing_count`.
+
+#### Staff accounts: `GET` / `POST /api/admin/users`, `PATCH /api/admin/users/{user}`, `POST /api/admin/users/{user}/password`
+
+- **Create:**
+  - `full_name` (2–150 characters)
+  - `email` (unique, lower-cased)
+  - `role`: **only** `authorized_personnel` or `assigned_personnel`
+  - `password` and `password_confirmation` (at least 12 characters, stored as bcrypt)
+- **Update:** `full_name`, `email`, `role` (same two roles), `account_status` (`active`, `inactive`, or `locked`). A password cannot be changed here.
+- **Password reset:** `password` and `password_confirmation`. Returns `{"password_reset": true}`; the password is never echoed. **All existing sessions of that account are ended** in the same transaction, so any device that was signed in must sign in again. Other users' sessions are not affected.
+- **Administrator and resident accounts are read-only.** `PATCH` and password reset return `403`, before validation, including for the signed-in administrator's own account. Administrators are created only with `php artisan barangayassist:create-admin`.
+- **List:** filter by `role`. Each account includes `editable`, `is_current_user`, and its office links. The response never includes password data.
+- **Effect of deactivation:** changing an active account to `inactive` or `locked` **ends all of its sessions**. Its next request is a `401` (signed out), and signing in again is refused with `403` "This account is not active." Other edits (name, email, role, or setting the status it already has) keep existing sessions. Sessions are ended only with the `database` session driver, which is the configured default.
+
+#### Personnel: `GET` / `POST /api/admin/personnel`, `PATCH /api/admin/personnel/{personnel}`
+
+- **Create:** `user_id` (an active staff account: administrator, authorized personnel, or assigned personnel), `office_id` (an active office), `position` (2–120 characters). There can be only one record per account and office.
+- **Update:** `position` and `status` only. `user_id` and `office_id` cannot change; to move someone, deactivate the record and create a new one. Reactivation requires an active account and office.
+- **List filter:** `office_id`.
+
+#### Routing destinations: `GET` / `POST /api/admin/routing-destinations`, `PATCH /api/admin/routing-destinations/{routingDestination}`
+
+| Field | Rules |
+|---|---|
+| `category_id` | required; active for new or changed links |
+| `office_id` | required; active for new or changed links |
+| `barangay_id` | `null` means the rule applies to **every barangay**. A barangay office may only use its own barangay. |
+| `personnel_id` | optional default personnel; must be active, have an active account, and belong to the rule's office |
+| `notes` | optional, up to 255 characters |
+| `status` | `active` or `inactive` |
+
+- **Uniqueness:** one rule per category, office, and barangay scope, including the every-barangay case that MySQL's unique index does not cover.
+- **List filters:** `category_id`, `office_id`, `barangay` (`all` or a barangay ID).
+- **Response:** includes `scope`, `barangay.status`, `usable`, and `default_personnel.usable`. A rule is `usable` when the rule, its category, and its office are active and, for a barangay-scoped rule, its barangay is active. Municipality-wide rules have no barangay and are not affected by barangay status.
+
+#### `GET /api/admin/routing-destinations/coverage`
+One row per category: `all_barangay_rules`, `barangay_specific_rules`, and `covered`. Only usable rules count, so a rule scoped to an inactive barangay is not counted.
+
+#### `GET /api/admin/routing-destinations/preview?category_id=&barangay_id=`
+A read-only list of the usable destinations for a concern with this category and barangay. Barangay-specific rules come first, then every-barangay rules. Without `barangay_id`, only municipality-wide rules are returned. Rules scoped to an inactive barangay are never returned. Each entry includes the default personnel when it is usable. Phase 6 will use the same logic.
+
+#### Concern categories: `GET` / `POST /api/admin/categories`, `PATCH /api/admin/categories/{category}`
+- **Fields:** `category_name` (2–120 characters, unique regardless of case), `description` (up to 255), `status`.
+- **Response:** includes `active_routing_count` and `concern_count`.
+- **Deactivation:** removes the category from coverage and from future routing and classification choices.
+
+#### Barangays: `GET` / `POST /api/admin/barangays`, `PATCH /api/admin/barangays/{barangay}`
+- **Fields:** `barangay_name` (2–120 characters, unique regardless of case), `status`.
+- **Response:** includes `office_count` and `concern_count`.
+- **Deactivation:** removes the barangay from `GET /api/public/barangays` and from new configuration links.
+
 ## Planned (not yet implemented)
 
-AI classification and review (Phase 5), configuration and assignment (Phase 6), event requests (Phase 7), and reports (Phase 8) will be documented here as they are built.
+AI classification, routing review, and assignment (Phase 6), event requests (Phase 7), and reports (Phase 8) will be documented here as they are built.

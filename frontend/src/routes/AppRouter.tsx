@@ -1,4 +1,6 @@
+import { lazy, Suspense, type ReactNode } from 'react'
 import { createBrowserRouter, RouterProvider, type RouteObject } from 'react-router-dom'
+import { Spinner } from '../components/common/Spinner'
 import { PublicLayout } from '../layouts/PublicLayout'
 import { StaffLayout } from '../layouts/StaffLayout'
 import { LoginPage } from '../pages/auth/LoginPage'
@@ -31,10 +33,45 @@ const publicRoutes: RouteObject[] = [
   { path: '*', element: <NotFoundPage /> },
 ]
 
+/*
+ * Configuration pages are loaded on demand: only administrators use them, so
+ * their code stays out of the bundle every resident and staff member loads.
+ */
+const OfficesPage = lazy(() => import('../pages/admin/OfficesPage').then((m) => ({ default: m.OfficesPage })))
+const StaffAccountsPage = lazy(() => import('../pages/admin/StaffAccountsPage').then((m) => ({ default: m.StaffAccountsPage })))
+const PersonnelPage = lazy(() => import('../pages/admin/PersonnelPage').then((m) => ({ default: m.PersonnelPage })))
+const RoutingDestinationsPage = lazy(() => import('../pages/admin/RoutingDestinationsPage').then((m) => ({ default: m.RoutingDestinationsPage })))
+const CategoriesPage = lazy(() => import('../pages/admin/CategoriesPage').then((m) => ({ default: m.CategoriesPage })))
+const BarangaysPage = lazy(() => import('../pages/admin/BarangaysPage').then((m) => ({ default: m.BarangaysPage })))
+
+function PageLoading() {
+  return (
+    <p className="flex items-center gap-2 text-sm text-ink-muted">
+      <Spinner size="sm" className="text-brand" /> Loading page
+    </p>
+  )
+}
+
+/**
+ * Configuration pages: administrators only (the API enforces the same rule).
+ * The role check runs before Suspense, so a page's code is only requested for administrators.
+ */
+const adminOnly = (element: ReactNode) => (
+  <ProtectedRoute roles={['administrator']}>
+    <Suspense fallback={<PageLoading />}>{element}</Suspense>
+  </ProtectedRoute>
+)
+
 const staffRoutes: RouteObject[] = [
   { index: true, element: <DashboardPage /> },
   { path: 'concerns', element: <ConcernListPage /> },
   { path: 'concerns/:concernId', element: <ConcernDetailPage /> },
+  { path: 'admin/offices', element: adminOnly(<OfficesPage />) },
+  { path: 'admin/accounts', element: adminOnly(<StaffAccountsPage />) },
+  { path: 'admin/personnel', element: adminOnly(<PersonnelPage />) },
+  { path: 'admin/routing', element: adminOnly(<RoutingDestinationsPage />) },
+  { path: 'admin/categories', element: adminOnly(<CategoriesPage />) },
+  { path: 'admin/barangays', element: adminOnly(<BarangaysPage />) },
 ]
 
 const router = createBrowserRouter([

@@ -31,7 +31,7 @@ class AuthService
     private const TIMING_DUMMY_HASH = '$2y$12$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
     /** Roles that may use the staff sign-in. Resident accounts are not part of this workflow. */
-    public const STAFF_ROLES = [Role::ADMINISTRATOR, Role::AUTHORIZED_PERSONNEL, Role::ASSIGNED_PERSONNEL];
+    public const STAFF_ROLES = Role::STAFF_ROLES;
 
     public function login(Request $request, string $email, string $password): User
     {
