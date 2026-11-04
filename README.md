@@ -103,6 +103,14 @@ php artisan barangayassist:create-admin
 
 You will be asked for a name, an email address, and a password of at least 12 characters, entered twice.
 
+Staff accounts (Authorized Personnel or Assigned Personnel) are created the same way:
+
+```bash
+php artisan barangayassist:create-staff --role=authorized_personnel
+```
+
+Without `--role` you are asked to choose; the default is `authorized_personnel`. The command accepts only these two roles; administrators use `create-admin`. It never changes an existing account: an email address that is already registered is rejected. Passwords are entered hidden and stored as bcrypt hashes. To retire an account later, set its status to `inactive` rather than deleting it, so its history stays intact.
+
 ### 6. Start the servers
 
 Open two terminals:
