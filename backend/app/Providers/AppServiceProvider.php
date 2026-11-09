@@ -49,6 +49,20 @@ class AppServiceProvider extends ServiceProvider
             config('barangayassist.rate_limits.concern_track_per_minute'),
         )->by($request->ip()));
 
+        // Public event request endpoints, per IP (Phase 7). Tracking and updates also
+        // limit failures per reference number in EventRequestTrackingService.
+        RateLimiter::for('event-submit', fn (Request $request) => Limit::perMinutes(
+            config('barangayassist.rate_limits.event_submit_decay_minutes'),
+            config('barangayassist.rate_limits.event_submit_max'),
+        )->by($request->ip()));
+        RateLimiter::for('event-track', fn (Request $request) => Limit::perMinute(
+            config('barangayassist.rate_limits.event_track_per_minute'),
+        )->by($request->ip()));
+        RateLimiter::for('event-resubmit', fn (Request $request) => Limit::perMinutes(
+            config('barangayassist.rate_limits.event_resubmit_decay_minutes'),
+            config('barangayassist.rate_limits.event_resubmit_max'),
+        )->by($request->ip()));
+
         // Staff requests for another AI analysis, per signed-in user. Each concern is
         // also limited to barangayassist.ai.max_analyses_per_concern analyses.
         RateLimiter::for('concern-analysis', fn (Request $request) => Limit::perMinute(10)->by('user:'.$request->user()?->getAuthIdentifier()));

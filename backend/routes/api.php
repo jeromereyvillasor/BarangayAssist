@@ -11,10 +11,14 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\Public\ConcernSubmissionController;
 use App\Http\Controllers\Api\Public\ConcernTrackingController;
+use App\Http\Controllers\Api\Public\EventRequestSubmissionController;
+use App\Http\Controllers\Api\Public\EventRequestTrackingController;
 use App\Http\Controllers\Api\PublicLookupController;
 use App\Http\Controllers\Api\Staff\ConcernAttachmentController;
 use App\Http\Controllers\Api\Staff\ConcernController;
 use App\Http\Controllers\Api\Staff\ConcernReviewController;
+use App\Http\Controllers\Api\Staff\EventRequestAttachmentController;
+use App\Http\Controllers\Api\Staff\EventRequestController;
 use App\Http\Controllers\Api\Staff\OverviewController;
 use App\Http\Controllers\Api\Staff\StaffLookupController;
 use App\Models\Role;
@@ -33,6 +37,14 @@ Route::prefix('public')->controller(PublicLookupController::class)->group(functi
 Route::prefix('public/concerns')->group(function () {
     Route::post('/', ConcernSubmissionController::class)->middleware('throttle:concern-submit');
     Route::post('/track', ConcernTrackingController::class)->middleware('throttle:concern-track');
+});
+
+// Public barangay event requests (no account; CSRF cookie required). Phase 7.
+Route::get('/public/event-types', [PublicLookupController::class, 'eventTypes']);
+Route::prefix('public/event-requests')->group(function () {
+    Route::post('/', EventRequestSubmissionController::class)->middleware('throttle:event-submit');
+    Route::post('/track', [EventRequestTrackingController::class, 'track'])->middleware('throttle:event-track');
+    Route::post('/resubmit', [EventRequestTrackingController::class, 'resubmit'])->middleware('throttle:event-resubmit');
 });
 
 // Staff sign-in (Sanctum session cookie; call GET /sanctum/csrf-cookie first)
@@ -59,6 +71,19 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
             Route::get('/concerns/{concern}/routing-options', [ConcernReviewController::class, 'routingOptions']);
             Route::post('/concerns/{concern}/review', [ConcernReviewController::class, 'review']);
             Route::post('/concerns/{concern}/ai-analysis', [ConcernReviewController::class, 'requestAnalysis'])->middleware('throttle:concern-analysis');
+        });
+
+    // Barangay event request review (Administrators and Authorized Personnel, Phase 7;
+    // EventRequestPolicy applies the same rule). There are no delete routes.
+    Route::middleware('role:'.implode(',', [Role::ADMINISTRATOR, Role::AUTHORIZED_PERSONNEL]))
+        ->prefix('staff/event-requests')
+        ->controller(EventRequestController::class)
+        ->group(function () {
+            Route::get('/', 'index');
+            Route::get('/{eventRequest}', 'show');
+            Route::post('/{eventRequest}/decision', 'decide');
+            Route::post('/{eventRequest}/notes', 'addNote');
+            Route::get('/{eventRequest}/attachments/{attachment}', EventRequestAttachmentController::class)->scopeBindings();
         });
 
     // Administrative configuration (LGU Administrators only; each record type also has

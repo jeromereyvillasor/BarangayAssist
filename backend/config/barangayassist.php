@@ -24,6 +24,47 @@ return [
         // Failed lookups allowed for one reference number before it is temporarily blocked.
         'concern_track_failures' => (int) env('CONCERN_TRACK_FAILURES', 5),
         'concern_track_failure_decay_seconds' => (int) env('CONCERN_TRACK_FAILURE_DECAY_SECONDS', 900),
+        // Public event requests (Phase 7), per IP address unless noted.
+        'event_submit_max' => (int) env('EVENT_SUBMIT_MAX', 5),
+        'event_submit_decay_minutes' => (int) env('EVENT_SUBMIT_DECAY_MINUTES', 10),
+        'event_track_per_minute' => (int) env('EVENT_TRACK_PER_MINUTE', 10),
+        // Failed tracking or update attempts allowed for one reference number before it is temporarily blocked.
+        'event_track_failures' => (int) env('EVENT_TRACK_FAILURES', 5),
+        'event_track_failure_decay_seconds' => (int) env('EVENT_TRACK_FAILURE_DECAY_SECONDS', 900),
+        'event_resubmit_max' => (int) env('EVENT_RESUBMIT_MAX', 5),
+        'event_resubmit_decay_minutes' => (int) env('EVENT_RESUBMIT_DECAY_MINUTES', 10),
+    ],
+
+    /*
+     * Barangay event and activity requests (Phase 7). The event types, the
+     * date limits, and the attendee limit are INTERIM values pending LGU
+     * confirmation (approved decisions E3 and E5); they are not official LGU
+     * policy. Requests are evaluated by authorized personnel only: approval is
+     * never automatic.
+     */
+    'event_requests' => [
+        'types' => [
+            'Community assembly or meeting',
+            'Sports or recreational activity',
+            'Cultural, religious, or festival activity',
+            'Clean-up or environmental activity',
+            'Health, education, or outreach activity',
+            'Fundraising or livelihood activity',
+            'Other',
+        ],
+        'other_type' => 'Other',
+        'min_lead_days' => (int) env('EVENT_MIN_LEAD_DAYS', 3),
+        'max_advance_days' => (int) env('EVENT_MAX_ADVANCE_DAYS', 365),
+        'max_attendees' => (int) env('EVENT_MAX_ATTENDEES', 100000),
+        // Supporting documents (E4): optional, images re-encoded, PDFs stored as uploaded after checks.
+        // Duplicate protection (E9): identical submissions are serialized with a cache
+        // lock (database store on live), held across the duplicate check and the save.
+        'duplicate_lock_seconds' => 10,
+        'duplicate_lock_wait_seconds' => 5,
+        'max_documents' => 3,
+        'document_max_kb' => 5120,
+        'document_mimes' => ['jpg', 'jpeg', 'png', 'webp', 'pdf'],
+        'document_mimetypes' => ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
     ],
 
     /*

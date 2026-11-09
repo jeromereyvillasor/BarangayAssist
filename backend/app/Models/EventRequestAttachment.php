@@ -22,6 +22,11 @@ class EventRequestAttachment extends Model
         return ['uploaded_at' => 'datetime'];
     }
 
+    public function isPdf(): bool
+    {
+        return $this->mime_type === 'application/pdf';
+    }
+
     /** @return BelongsTo<EventRequest, $this> */
     public function eventRequest(): BelongsTo
     {

@@ -22,6 +22,7 @@ interface NavGroup {
 
 const STAFF: RoleKey[] = ['administrator', 'authorized_personnel', 'assigned_personnel']
 const ADMIN: RoleKey[] = ['administrator']
+const REVIEWERS: RoleKey[] = ['administrator', 'authorized_personnel']
 
 /** Only modules that exist are listed; entries are added as each phase is delivered. */
 const navGroups: NavGroup[] = [
@@ -30,6 +31,7 @@ const navGroups: NavGroup[] = [
     items: [
       { to: '/staff', label: 'Dashboard', roles: STAFF },
       { to: '/staff/concerns', label: 'Citizen Concerns', roles: STAFF },
+      { to: '/staff/event-requests', label: 'Event Requests', roles: REVIEWERS },
     ],
   },
   {

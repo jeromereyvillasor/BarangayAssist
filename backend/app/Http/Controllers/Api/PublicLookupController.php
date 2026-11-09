@@ -19,6 +19,12 @@ class PublicLookupController extends Controller
         ));
     }
 
+    /** Event and activity types for the public event request form (interim list pending LGU confirmation, E3). */
+    public function eventTypes(): JsonResponse
+    {
+        return $this->ok(config('barangayassist.event_requests.types'));
+    }
+
     public function categories(): JsonResponse
     {
         return $this->ok(ConcernCategoryResource::collection(

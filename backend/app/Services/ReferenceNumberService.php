@@ -21,9 +21,19 @@ class ReferenceNumberService
     /** Matches a concern reference number after normalize(). */
     public const CONCERN_PATTERN = '/^BA-C-\d{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/';
 
+    public const EVENT_REQUEST_PREFIX = 'BA-E';
+
+    /** Matches an event request reference number after normalize(). */
+    public const EVENT_REQUEST_PATTERN = '/^BA-E-\d{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/';
+
     public function concern(): string
     {
         return self::CONCERN_PREFIX.'-'.now()->format('Y').'-'.$this->code();
+    }
+
+    public function eventRequest(): string
+    {
+        return self::EVENT_REQUEST_PREFIX.'-'.now()->format('Y').'-'.$this->code();
     }
 
     /** Upper-cases and removes spaces, so "ba-c-2026-7k4m q9xd" still matches. */

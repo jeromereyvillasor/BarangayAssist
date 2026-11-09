@@ -105,6 +105,8 @@ export function DashboardPage() {
 
   const assignedOnly = data?.scope === 'assigned'
   const awaitingReview = data ? data.concerns.by_status.submitted + data.concerns.by_status.for_review : 0
+  const eventCounts = data?.event_requests?.by_status
+  const eventsAwaiting = eventCounts ? eventCounts.submitted + eventCounts.for_review + eventCounts.for_revision : 0
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -159,8 +161,19 @@ export function DashboardPage() {
           {data.event_requests && (
             <Section title="Barangay event requests" description="Counts by status. Every decision is recorded by authorized personnel.">
               <StatusStrip counts={data.event_requests} labels={eventRequestStatusLabels} />
-              {data.event_requests.total === 0 && (
-                <EmptyNote>No event requests have been recorded. Online event request submission is not open yet.</EmptyNote>
+              {data.event_requests.total === 0 ? (
+                <EmptyNote>No event requests have been submitted yet.</EmptyNote>
+              ) : (
+                <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                  {eventsAwaiting > 0 && (
+                    <Link to="/staff/event-requests?awaiting_decision=1" className="font-medium">
+                      Review {eventsAwaiting} event {eventsAwaiting === 1 ? 'request' : 'requests'} awaiting a decision
+                    </Link>
+                  )}
+                  <Link to="/staff/event-requests" className="font-medium">
+                    View all event requests
+                  </Link>
+                </p>
               )}
             </Section>
           )}

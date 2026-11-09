@@ -6,12 +6,13 @@ import { StaffLayout } from '../layouts/StaffLayout'
 import { LoginPage } from '../pages/auth/LoginPage'
 import { ConcernSubmitPage } from '../pages/concerns/ConcernSubmitPage'
 import { ConcernTrackPage } from '../pages/concerns/ConcernTrackPage'
+import { EventRequestSubmitPage } from '../pages/event-requests/EventRequestSubmitPage'
+import { EventRequestTrackPage } from '../pages/event-requests/EventRequestTrackPage'
 import { ConcernDetailPage } from '../pages/personnel/concerns/ConcernDetailPage'
 import { ConcernListPage } from '../pages/personnel/concerns/ConcernListPage'
 import { DashboardPage } from '../pages/personnel/DashboardPage'
 import { DesignSystemPage } from '../pages/public/DesignSystemPage'
 import { LandingPage } from '../pages/public/LandingPage'
-import { ModulePendingPage } from '../pages/public/ModulePendingPage'
 import { NotFoundPage } from '../pages/public/NotFoundPage'
 import { STAFF_ROLES } from '../types/auth'
 import { ProtectedRoute } from './ProtectedRoute'
@@ -20,14 +21,8 @@ const publicRoutes: RouteObject[] = [
   { index: true, element: <LandingPage /> },
   { path: 'concerns/submit', element: <ConcernSubmitPage /> },
   { path: 'concerns/track', element: <ConcernTrackPage /> },
-  {
-    path: 'event-requests/submit',
-    element: <ModulePendingPage title="Submit a Barangay Event Request" description="Request the evaluation of a planned barangay event or activity." phase="Phase 7 (Event Request Management)" />,
-  },
-  {
-    path: 'event-requests/track',
-    element: <ModulePendingPage title="Track an Event Request" description="Check the status and recorded decision of an event request." phase="Phase 7 (Event Request Management)" />,
-  },
+  { path: 'event-requests/submit', element: <EventRequestSubmitPage /> },
+  { path: 'event-requests/track', element: <EventRequestTrackPage /> },
   { path: 'login', element: <LoginPage /> },
   ...(import.meta.env.DEV ? [{ path: 'design-system', element: <DesignSystemPage /> }] : []),
   { path: '*', element: <NotFoundPage /> },
@@ -43,6 +38,10 @@ const PersonnelPage = lazy(() => import('../pages/admin/PersonnelPage').then((m)
 const RoutingDestinationsPage = lazy(() => import('../pages/admin/RoutingDestinationsPage').then((m) => ({ default: m.RoutingDestinationsPage })))
 const CategoriesPage = lazy(() => import('../pages/admin/CategoriesPage').then((m) => ({ default: m.CategoriesPage })))
 const BarangaysPage = lazy(() => import('../pages/admin/BarangaysPage').then((m) => ({ default: m.BarangaysPage })))
+
+/* Event request review is for Administrators and Authorized Personnel only; loaded on demand. */
+const EventRequestListPage = lazy(() => import('../pages/personnel/event-requests/EventRequestListPage').then((m) => ({ default: m.EventRequestListPage })))
+const EventRequestDetailPage = lazy(() => import('../pages/personnel/event-requests/EventRequestDetailPage').then((m) => ({ default: m.EventRequestDetailPage })))
 
 function PageLoading() {
   return (
@@ -62,10 +61,22 @@ const adminOnly = (element: ReactNode) => (
   </ProtectedRoute>
 )
 
+/**
+ * Event request review: Administrators and Authorized Personnel (E6). Assigned Personnel see the
+ * access-restricted panel. The API enforces the same rule.
+ */
+const reviewerOnly = (element: ReactNode) => (
+  <ProtectedRoute roles={['administrator', 'authorized_personnel']}>
+    <Suspense fallback={<PageLoading />}>{element}</Suspense>
+  </ProtectedRoute>
+)
+
 const staffRoutes: RouteObject[] = [
   { index: true, element: <DashboardPage /> },
   { path: 'concerns', element: <ConcernListPage /> },
   { path: 'concerns/:concernId', element: <ConcernDetailPage /> },
+  { path: 'event-requests', element: reviewerOnly(<EventRequestListPage />) },
+  { path: 'event-requests/:eventRequestId', element: reviewerOnly(<EventRequestDetailPage />) },
   { path: 'admin/offices', element: adminOnly(<OfficesPage />) },
   { path: 'admin/accounts', element: adminOnly(<StaffAccountsPage />) },
   { path: 'admin/personnel', element: adminOnly(<PersonnelPage />) },
