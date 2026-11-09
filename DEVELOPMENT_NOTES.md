@@ -11,8 +11,8 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 3 | Database and core backend (authentication, authorization) | **Complete** (2026-11-03). Sanctum cookie sign-in, logout, current user, rate limiting, attempt logging, role-protected routes, the Staff Login page, and the staff dashboard. Record-level policies arrive with the first record endpoints (Phase 4). |
 | 4 | Concern management (submission, reference numbers, tracking) | **Complete** (2026-11-04). Public submission with an optional photo, random reference numbers, tracking with mobile-number verification, and read-only staff list/detail/photo access. |
 | 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Complete** (2026-11-04, commit `087a6ad`). Administrator-only API and pages; no schema changes. |
-| 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Implemented, awaiting review** (2026-11-05). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
-| 7 | Event request management | Pending |
+| 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Complete** (2026-11-05, commit `d37ade3`). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
+| 7 | Event request management | **Implemented, awaiting the project owner's commit** (2026-11-05 to 2026-11-06, checkpoints CP0–CP4 plus the CP4 corrective fix; documentation in CP5). Public submission with documents, tracking, requester updates, staff review and decisions, internal notes, and duplicate protection. One additive migration, applied to `barangayassist_db` on 2026-11-05. AI is not used. |
 | 8 | Status management and summary reports | Pending |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
@@ -38,6 +38,142 @@ The project owner made Laravel the official backend framework, replacing the ori
 12. **Old files removed.** The native PHP backend files and `schema.sql` / `seed.sql` were removed; they remain in git history.
 
 **Rule for the live database:** never run `migrate:fresh`, `migrate:refresh`, `db:wipe`, `DROP DATABASE`, or `TRUNCATE`.
+
+## Phase 7 — barangay event request management (2026-11-05 to 2026-11-06)
+
+**Scope** (research FRs 123–128: submit an event or activity request with its proposed date, time, and venue, and supporting documents when required; evaluation by authorized personnel; approve, reject, or request more information or revision; the requester tracks the status). Event requests are **independent of the concern workflow** and **never use AI**: every decision is made and recorded by a signed-in reviewer. The concern workflow was not changed.
+
+**Status:** implemented and verified, **not yet committed**. Nothing is staged.
+
+### Project-owner decisions (E1–E15, approved 2026-11-05)
+
+Values marked **[Interim]** are placeholders pending confirmation by the LGU or its Data Protection Officer (DPO). They are not official LGU policy.
+
+| # | Decision |
+|---|---|
+| **E1** | Staff-only internal notes, made possible by one small additive migration: `event_request_history.is_public` (default true) and the `internal_note` decision value. |
+| **E2** | While a request is For Revision, the requester can edit the details and/or add documents through tracking, with a required response note. The history records a summary of the changed fields; there is no snapshot table. |
+| **E3** | Event types are a configurable list in `config/barangayassist.php`: six generic types plus "Other". **[Interim, pending LGU]** |
+| **E4** | Supporting documents are optional: up to 3 files, 5 MB each, JPG, PNG, or WebP (re-encoded) or PDF (download-only). Which documents are mandatory is for the LGU to decide. |
+| **E5** | Date rules: at least 3 days ahead, at most 365 days ahead; the end time must be after the start time; 1–100,000 attendees. **[Interim, pending LGU]** |
+| **E6** | Administrators and Authorized Personnel review municipality-wide. Assigned Personnel and the resident role have no event request access. Barangay-scoped reviewers are deferred (they need an LGU rule and an account-to-barangay link). |
+| **E7** | Approved and Rejected are final. |
+| **E8** | "Start review" is an explicit staff action, so the requester sees For Review. Approving or rejecting straight from Submitted is also allowed. |
+| **E9** | Duplicate rule: the same mobile number, proposed date, and title (ignoring case and surrounding spaces) while an existing request is still open. |
+| **E10** | Rejection from For Revision is allowed, with a required reason (for requesters who never respond). |
+| **E11** | No email or SMS notifications. Requesters use the tracking page. Notifications would need LGU approval and a mail or SMS service. |
+| **E12** | The public timeline shows decisions and their remarks, but never reviewer identities or internal notes. |
+| **E13** | An interim privacy notice on the public form. The final wording and the data-retention period come from the LGU or its DPO. **[Interim, pending LGU/DPO]** |
+| **E14** | The "other requests on the same date" panel is information for staff only and never decides or blocks anything (the research document states that submission does not guarantee venue availability). |
+| **E15** | Correct the stale architectural decision 11 (sequential reference numbers). Done in CP5; see "Architectural decisions". |
+
+### Checkpoints
+
+The final specification numbered testing as CP5 and documentation as CP6. During the work, the project owner merged integration testing into CP4, so documentation became CP5. The checkpoints below are as carried out.
+
+**CP0 — baseline (2026-11-05 07:09).** Read-only snapshot of `barangayassist_db` (row counts and `CHECKSUM TABLE` for 23 tables, leaving out `sessions` and `cache`) and file hashes for the 16 files in `backend/storage`. All three event tables were empty.
+
+**CP1 — migration and live migration (2026-11-05)**
+- **Migration** `2026_11_05_100001_add_visibility_to_event_request_history`, an ordinary (not baseline) migration:
+  - adds `internal_note` to the `decision` enum (8 values);
+  - adds `is_public TINYINT(1) NOT NULL DEFAULT 1` after `remarks`, so existing rows stay public;
+  - is safe to re-run after a partial failure, keeps a compatible `is_public` column that already exists, and refuses an incompatible one before changing anything;
+  - its `down()` **refuses to run while internal notes exist** and never deletes rows.
+- **Tests on SQLite:** `EventRequestHistoryVisibilityMigrationTest`, 8 tests.
+- **Dry run:** `php artisan migrate --pretend` on the live connection showed exactly the two additive statements.
+- **MySQL verification:** on the temporary database `barangayassist_p7_verify` (MySQL 8.4.3, strict mode), **30 of 30 checks** passed:
+  - apply, enum order, and the column definition;
+  - existing rows kept;
+  - foreign keys and indexes identical;
+  - rollback refused while a note exists, and an exact schema restore without notes;
+  - re-runs after simulated partial failures.
+
+  The first run had 6 false failures from comparing whole `SHOW CREATE TABLE` text, which includes the changing `AUTO_INCREMENT` counter. The comparison was changed to strip the counter and the full run repeated on a fresh temporary database. The temporary database was dropped after exact-name checks.
+- **Live migration, first attempt: stopped.** The pre-migration snapshot differed from CP0: `login_attempts` had one more row and `users` one changed row. Read-only checks showed one ordinary successful sign-in to the reviewer account (`last_login_at` and `updated_at` updated), not part of this work. Nothing was run.
+- **Live migration, after the project owner's authorization.** A new baseline was saved at 2026-11-05 22:57:29, and every precondition passed:
+  - connection `mysql` / `barangayassist_db`, MySQL 8.4.3, no overrides, no cached config;
+  - this migration the only pending one;
+  - storage hashes unchanged.
+
+  `php artisan migrate` then completed in 118 ms (exit code 0, batch 2).
+- **Verification after the live migration:**
+  - the enum has all 8 values in order; `is_public` is `tinyint(1) NOT NULL DEFAULT '1'`, directly after `remarks`;
+  - `event_request_history` had 0 rows before and after;
+  - foreign keys (`fk_erh_event_request` cascade, `fk_erh_reviewed_by` restrict) and indexes unchanged;
+  - the only other change is `migrations`, which gained this migration's own row (21 → 22). Every other table matches the new baseline;
+  - `backend/storage` unchanged.
+
+**CP2 — backend (2026-11-05)**
+- **Configuration:** the `event_requests` section and the event rate limits in `config/barangayassist.php`.
+- **Shared services extended:** `ReferenceNumberService::eventRequest()` (`BA-E-YYYY-XXXXXXXX`); `AttachmentStorageService::storeEventDocument()`, which shares the image re-encoding with concern photos (concern behaviour unchanged).
+- **Models:** open and final status lists and public-history relations on `EventRequest`; `is_public` and the decision lists on `EventRequestHistory`; `isPdf()` on `EventRequestAttachment`.
+- **Services (`app/Services/EventRequests/`):** `EventRequestSubmissionService`, `EventRequestTrackingService`, `EventRequestResubmissionService`, `EventRequestDecisionService`, `EventRequestNoteService`, `EventRequestDuplicateGuard`.
+- **Requests:**
+  - public: `EventRequestRules` (shared field rules), `StoreEventRequestRequest`, `TrackEventRequestRequest`, `ResubmitEventRequestRequest`;
+  - staff: `ListEventRequestsRequest`, `EventRequestDecisionRequest`, `StoreEventRequestNoteRequest`.
+- **Resources:** `PublicEventRequestResource`, `StaffEventRequestListResource`, `StaffEventRequestDetailResource`.
+- **Controllers:** `Public/EventRequestSubmissionController`, `Public/EventRequestTrackingController`, `Staff/EventRequestController`, `Staff/EventRequestAttachmentController`, and `PublicLookupController::eventTypes()`.
+- **Authorization:** `EventRequestPolicy`, plus the `role:administrator,authorized_personnel` route middleware.
+- **Rate limiters:** `event-submit`, `event-track`, `event-resubmit` in `AppServiceProvider`.
+- **Status rules** (see `docs/WORKFLOWS.md` for the full table):
+  - staff decisions: `start_review`, `request_information`, `request_revision`, `approve`, and `reject`, each allowed only from listed statuses;
+  - each decision carries `expected_history_id`, and a decision based on an outdated view gets `409`;
+  - decisions run in a transaction with the request row locked;
+  - internal notes never change the status;
+  - anything else is refused with `409`.
+- **Tests:** 85 new, for 93 event request tests in total. The full suite reached 332 tests and 2,732 assertions.
+
+**CP3 — frontend (2026-11-05)**
+- **Public pages:** `/event-requests/submit` and `/event-requests/track`, which replace the "module not yet available" placeholders. The track page includes the requester update form while a request is For Revision.
+- **Staff pages:** `/staff/event-requests` and `/staff/event-requests/:eventRequestId`, lazy-loaded and limited to administrators and authorized personnel.
+- **Components (`components/eventRequests/`):** `EventDetailsFields`, `DocumentsInput`, `EventRequestTimeline`, `ResubmitForm`, `DecisionPanel`, `InternalNoteForm`, and `eventRequestRules.ts`.
+- **API layer:** `services/eventRequests/eventRequestService.ts` and `types/eventRequest.ts`.
+- **Other changes:**
+  - an "Event Requests" menu entry (`StaffLayout`) and a dashboard link to requests awaiting a decision;
+  - the landing-page track panel now shows the `BA-E-…` example;
+  - labels for decisions and actions.
+- **Defect found and fixed:** the update form's event type select showed blank, because its value was set before the type list arrived. Stored data was never affected. `ResubmitForm` now loads the types first.
+- **Bundle:** the main bundle is now 451.47 kB (132.45 kB gzipped) plus a 164.27 kB shared chunk. Vite's 500 kB warning no longer fires.
+
+**CP4 — integration testing and hardening (2026-11-06)**
+- **New script:** `backend/tests/Http/isolated-event-request-flow.sh`, with 68 of 68 real HTTP checks across all 9 endpoints.
+- **MySQL concurrency** on the temporary database `barangayassist_p7_concurrency`:
+  - row locks, simultaneous decisions, notes against decisions, updates against rejections, and partial-failure rollbacks all passed;
+  - **one defect confirmed:** 8 identical submissions sent at the same instant were **all created** (3 of 3 rounds). The duplicate check was a plain read before the insert transaction, so simultaneous requests could not see each other.
+- **Browser checks:** Phase 7 39 of 39, Phase 6 regression 21 of 21.
+
+**CP4 corrective fix — duplicate-submission race (approved and accepted 2026-11-06)**
+- **Mechanism:** `EventRequestDuplicateGuard::exclusively()` wraps the duplicate check **and** the whole save (transaction and document storage) in `Cache::lock('event-request-submit:<sha1>', 10)->block(5, …)`.
+- **Lock key:** SHA-1 of the normalized mobile number, the date, and the trimmed, lower-cased title. These are the same three values the duplicate rule compares, so unrelated submissions never wait for each other.
+- **Release:** the lock is released only after the save commits. `block()` releases it in a `finally` clause on every path: success, duplicate refusal, validation or storage failure, and database error.
+- **Busy lock:** still held after 5 seconds, the request gets `409` with `EventRequestDuplicateGuard::BUSY_MESSAGE` and nothing is created.
+- **Resubmissions:** take the lock for the **new** values when the title or date changes. Otherwise no lock is taken, because the row lock and the For Revision check already serialize updates to one request.
+- **Infrastructure:** on live, the lock uses the existing `cache_locks` table (`CACHE_STORE=database`). No migration was needed.
+- **Settings:** `duplicate_lock_seconds` (10) and `duplicate_lock_wait_seconds` (5) in `config/barangayassist.php`.
+- **Tests:** `EventRequestDuplicateLockTest`, 6 new tests and 43 assertions.
+- **Verified on MySQL:**
+  - 8 identical submissions at once: exactly 1 created and 7 refused (3 of 3 rounds);
+  - simultaneous resubmissions to the same details: one applied, one refused;
+  - lock timeout: `409` after about 5 s, nothing created;
+  - an unrelated submission was not delayed;
+  - no lock rows, orphaned records, or files left behind.
+- **Test tooling:** the browser-stack scripts now stop only processes listening on their own ports, instead of calling `taskkill` with a Git Bash process ID.
+
+**CP5 — documentation (2026-11-06 to 2026-11-09)**
+- The five existing documents were updated and five new ones written: `docs/ARCHITECTURE.md`, `ROLES_AND_PERMISSIONS.md`, `WORKFLOWS.md`, `SECURITY.md`, `TESTING.md`.
+- The manual MySQL and browser verification scripts were copied into `backend/tests/Manual/` with safeguards:
+  - the MySQL scripts refuse `barangayassist_db`, `APP_ENV=production`, and a temporary database that already exists;
+  - the browser scripts refuse the live servers' ports (8000 and 5173);
+  - no fixed passwords (random per run).
+- The 10 `EVENT_*` keys were added to `backend/.env.example` with the configured defaults.
+
+### Verification (latest, 2026-11-06)
+- `php artisan test`: **338 tests, 2,775 assertions**, all pass, including 99 event request tests (672 assertions). Pint passes.
+- TypeScript, oxlint, and the production build pass.
+- **Isolated HTTP scripts:** concern 26/26, configuration 47/47, AI review 57/57, event requests 68/68.
+- **Browser checks:** Phase 7 39/39, Phase 6 regression 21/21.
+- **MySQL:** migration verification 30/30; concurrency checks all pass (see `docs/TESTING.md`).
+- **Integrity:** at every checkpoint, `barangayassist_db` (23 tables, row counts and `CHECKSUM TABLE`, leaving out `sessions` and `cache`) and `backend/storage` (16 file hashes) matched their baselines. The only exceptions are the documented staff sign-in before the live migration and the authorized migration itself. No seeders, cleanup commands, or queue workers were run, and `.env` was not changed.
 
 ## Phase 6 — AI-assisted classification, review, and initial assignment (2026-11-05)
 
@@ -236,12 +372,12 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 3. **Laragon's Apache is blocked from the Laravel project.** Laragon serves all of `C:\laragon\www`, which contains this project. `backend/.htaccess` (`Require all denied`) prevents `.env`, `storage/`, `vendor/`, and source files from being downloaded. The API is served only by `php artisan serve`. See the known issue about the brief exposure during the migration.
 4. **The User model is mapped to the existing schema.** The primary key is `user_id`, `$authPasswordName = 'password_hash'` (with a `hashed` cast), and there is no remember token. Laravel's default users migration was removed.
 5. **One JSON envelope everywhere.** Successes look like `{ success: true, data }`. Every API exception is rendered in `bootstrap/app.php` as `{ success: false, message, errors? }` with the correct status code (401, 403, 404, 405, 419, 422, 429, 500). Exception details appear only in local debug mode.
-6. **Authorization is enforced on the server.** The `role:<keys>` middleware (`EnsureUserHasRole`) restricts routes by role, and `active` (`EnsureAccountIsActive`) rejects deactivated or locked accounts. Policies will add record-level checks from Phase 3.
+6. **Authorization is enforced on the server.** The `role:<keys>` middleware (`EnsureUserHasRole`) restricts routes by role, and `active` (`EnsureAccountIsActive`) rejects deactivated or locked accounts. Policies add record-level checks (from Phase 4: `ConcernPolicy`; Phase 5: the configuration policies; Phase 7: `EventRequestPolicy`).
 7. **Idempotent seeders.** Roles use `updateOrCreate`, because the roles are defined by the system. Barangays and categories use `firstOrCreate` keyed on the name, so re-seeding adds missing rows but never overwrites changes an administrator has made, such as status or description.
 8. **AI suggestion and human decision are stored separately.** `ai_classifications` stores the original AI output and is never overwritten. `concerns.category_id` and `concerns.office_id` hold the final human-confirmed values, together with `classified_by` and `classified_at`. A failed AI call is stored with `result_status = 'failed'`.
 9. **Routing destinations are a supporting table** mapping category to office and optionally default personnel, per barangay or municipality-wide (Figure 3.11). The AI may only recommend active rows from this table.
 10. **Assignment history.** Re-assigning a concern adds a new `assignments` row and clears `is_current` on the old one.
-11. **Reference numbers** use the format `BA-C-YYYY-NNNNN` for concerns and `BA-E-YYYY-NNNNN` for event requests. They come from `reference_sequences` inside a transaction (`lockForUpdate`) and are backed by `UNIQUE` constraints.
+11. **Reference numbers are random, not sequential** (corrected in Phase 7, decision E15). The format is `BA-C-YYYY-XXXXXXXX` for concerns and `BA-E-YYYY-XXXXXXXX` for event requests: 8 characters from a 32-symbol alphabet without look-alikes (no 0, 1, I, O), about 40 bits, so references cannot be guessed by counting (`ReferenceNumberService`). Uniqueness is enforced by the `UNIQUE` index on `reference_no`, and a new number is drawn on a collision. The original Phase 1 design used sequential `BA-C-YYYY-NNNNN` numbers from `reference_sequences`; it was replaced in Phase 4, and that table is unused and empty.
 12. **No seeded accounts.** Administrators are created with `php artisan barangayassist:create-admin`. The test `UserFactory` gives every user a random password.
 13. **Guest submission by default.** Residents submit and track with a reference number and verification information. The `resident` role is reserved for optional accounts.
 
@@ -252,13 +388,14 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 | Added `routing_destinations` | Required for the routing destinations admin function (Figure 3.11) |
 | Added `event_request_attachments` | "Supporting documents when required" for event requests |
 | Added `login_attempts` | Login attempt protection |
-| Added `reference_sequences` | Collision-free reference number generation |
+| Added `reference_sequences` | Created in Phase 1 for sequential reference numbers. **Unused since Phase 4:** reference numbers are random and kept unique by the `UNIQUE` index on `reference_no`. The table is kept, empty. |
 | `concerns`: added `office_id`, `classified_by`, `classified_at`, `classification_remarks`, `submitter_name`, `contact_number`, `contact_email` | Records the final human routing decision and the reviewer's identity, and splits contact information |
 | `ai_classifications`: added `result_status`, `provider`, `model`, `suggested_office_id`, `suggested_personnel_id`, `error_message`, `review_outcome`, `created_at` | Validated foreign keys for suggestions, an honest failure record, and the audit trail |
 | `assignments`: added `remarks`, `is_current` | Preserves assignment history |
 | `concern_status_history`: added `is_resolution`, `is_public` | Marks resolution notes and controls what residents see |
 | `event_requests`: `event_date` split into `proposed_date`, `proposed_start_time`, `proposed_end_time`; `venue` renamed `proposed_venue` | Matches the "proposed date and time / venue" wording in Chapter 3 |
 | `event_request_history`: added `previous_status`, `new_status` | Full status history alongside the decision |
+| `event_request_history`: added `is_public` and the `internal_note` decision value (Phase 7 migration `2026_11_05_100001`, the only change after the baseline) | Staff-only internal notes that are never shown to the requester (E1) |
 | `roles.role_key` | Stable identifier for permission checks |
 | Laravel framework tables (`migrations`, `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `personal_access_tokens`) | Required by Laravel and Sanctum |
 
@@ -267,8 +404,14 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 - The official barangay list. The 36 seeded names must be verified against the PSA/LGU list.
 - The participating offices, personnel, and routing rules. None are seeded.
 - The concern categories. The seed uses the five from Figure 3.11.
-- The event types, the required event request fields, and when supporting documents are mandatory.
-- The tracking verification factor. The current plan is reference number plus the contact number used at submission.
+- **Event requests (Phase 7, all interim):**
+  - the event types (six generic types plus "Other", E3);
+  - the minimum lead time (3 days), the furthest date allowed (365 days), and the attendee limit (100,000) (E5);
+  - the required fields, and which supporting documents are mandatory for which events (E4: all documents are optional for now);
+  - the approval procedure, and whether reviewers should be limited to their own barangay (E6: municipality-wide for now);
+  - the privacy notice on the event request form and the data-retention period (E13, LGU/DPO);
+  - whether requesters should be notified by email or SMS (E11: not implemented).
+- The tracking verification factor. Implemented for concerns and event requests as the reference number plus the mobile number used at submission; the LGU should confirm it.
 - Whether residents may optionally create accounts.
 - The AI provider and model selection, and approval of external AI processing by the LGU and its Data Protection Officer (RA 10173), including the privacy notice wording on the public form and the provider's retention and model-training terms.
 - The interim public history wording: "Your concern is now under review." and "Your concern has been assigned to the responsible office."
@@ -287,8 +430,8 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 - **Scratch database (resolved).** `barangayassist_db_verify`, created to prove the migrations match, has since been removed by the project owner.
 - **Narrow-width screenshots.** Headless Edge enforces a minimum window width of about 500px when run with `--window-size`. Phase 4 screens were therefore checked at a true 390px using DevTools device emulation. Full responsive testing remains part of Phase 9.
 - **Fonts.** The Inter font loads from Google Fonts, with a system sans-serif fallback when offline.
-- **Placeholder routes.** `/event-requests/submit` and `/event-requests/track` show a clearly labelled "module not yet available" page.
-- **The landing page "Track a submission" panel (resolved).** It shows the concern reference example only when Citizen Concern is selected. For Event Request it shows neutral wording, because that format is defined in Phase 7.
+- **Placeholder routes (resolved in Phase 7).** `/event-requests/submit` and `/event-requests/track` are now the real pages. `pages/public/ModulePendingPage.tsx` is no longer used by any route; it was left in place.
+- **The landing page "Track a submission" panel (resolved).** It shows `BA-C-2026-7K4MQ9XD` as the example for Citizen Concern and, since Phase 7, `BA-E-2026-7K4MQ9XD` for Event Request.
 - **Test artifacts in `backend/storage` (resolved).** Earlier test runs left the following in the real storage folder:
   - 1 photo and 10 cache files from the first isolated run (`artisan serve` ignores `LARAVEL_STORAGE_PATH`)
   - 1 photo from `Storage::fake()`
@@ -299,10 +442,28 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 - **Concern status after submission (Phase 6).** A concern stays "Submitted" until its queued analysis finishes (a queue worker must run) or a reviewer classifies it, then moves to "For Review".
 - **Live queue (Phase 6).** No queue worker has been run against `barangayassist_db`. The two concerns submitted before Phase 6 have no analysis job and remain "Submitted"; they can be classified manually, or queued with `barangayassist:classify-pending --queue` after explicit approval.
 - **Unexpected job errors are reported by Laravel** with the exception message. The fake and unconfigured classifiers never put resident text in exceptions; a future provider adapter must not either (only `TransientClassifierException` codes).
-- **Bundle size.** The main JS bundle is 587.80 kB (183.14 kB gzipped), still over Vite's 500 kB advisory. Most of it is shared libraries (React, React Router, Zod, React Hook Form, Axios, date-fns). Further splitting is a later decision.
+- **Bundle size (resolved in Phase 7).** After Phase 6 the main JS bundle was 587.80 kB (183.14 kB gzipped), over Vite's 500 kB advisory. Since Phase 7 the build splits it into a 451.47 kB main bundle (132.45 kB gzipped) and a 164.27 kB shared chunk, and the warning no longer appears.
+- **Phase 7 limitations** (see also `docs/SECURITY.md`):
+  - **PDF checks are text-based.** Content inside compressed object streams is not inspected, and there is no malware scanner. PDFs are download-only and available to reviewers only.
+  - **Tracking and requester updates rely on the reference number plus the mobile number,** with lockouts per reference and limits per IP.
+  - **The duplicate lock lasts 10 seconds** and needs a shared cache store (the database store, as configured). A save taking longer than 10 seconds could let an identical request through. With the `array` store, or several servers using the `file` store, the protection would be weaker.
+  - **Titles that differ only by inner spacing** are not treated as duplicates.
+  - **The interim limits are repeated in the frontend** (`eventRequestRules.ts`) for its own checks. The server stays the authority, but both must change together if the LGU changes them.
+  - **Final decisions cannot be reversed** (E7), and staff cannot edit the requester's details.
+  - **The same-date panel** lists requests in every status and is for information only (E14).
+  - **Row locking is tested on MySQL by the manual scripts only.** The automated suite runs on SQLite, which does not exercise row locks.
+- **Live development servers.** The computer restarted on 2026-11-05 at 22:38, which stopped `php artisan serve` and `npm run dev`. They do not restart by themselves; see "Start the servers" in `README.md`.
 
 ## API changes
 
 - Phase 1: `GET /api/health`, `GET /api/public/barangays`, `GET /api/public/categories`.
 - Laravel migration: the same three endpoints with the same envelope, plus `GET /api/auth/me` (Sanctum) and `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
+- Phase 3: `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/staff/overview`.
+- Phase 4: `POST /api/public/concerns`, `POST /api/public/concerns/track`, `GET /api/staff/concerns`, `GET /api/staff/concerns/{concern}`, `GET /api/staff/concerns/{concern}/attachments/{attachment}`.
+- Phase 5: 22 administrator routes under `/api/admin/*` (lookups, offices, users and password reset, personnel, routing destinations with coverage and preview, categories, barangays; no delete routes), plus `GET /api/staff/barangays`.
 - Phase 6: `GET /api/staff/concerns/{concern}/routing-options`, `POST /api/staff/concerns/{concern}/review`, `POST /api/staff/concerns/{concern}/ai-analysis`; new fields on the staff concern list and detail; `awaiting_review` list filter; `ai_service_configured` in the overview.
+- Phase 7 (9 endpoints):
+  - public: `GET /api/public/event-types`, `POST /api/public/event-requests`, `POST /api/public/event-requests/track`, `POST /api/public/event-requests/resubmit`;
+  - staff, administrators and authorized personnel only: `GET /api/staff/event-requests`, `GET /api/staff/event-requests/{eventRequest}`, `POST /api/staff/event-requests/{eventRequest}/decision`, `POST /api/staff/event-requests/{eventRequest}/notes`, `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`;
+  - new `409` responses: a decision based on an outdated view, a disallowed status transition, an update outside For Revision, and a busy duplicate lock.
+- In total, `routes/api.php` defines 47 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.

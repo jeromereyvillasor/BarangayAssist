@@ -2,7 +2,8 @@
 
 - **Database:** `barangayassist_db`
 - **Engine:** MySQL 8, InnoDB, `utf8mb4_unicode_ci`
-- **Schema source of truth:** the Laravel migrations in `backend/database/migrations/`. The 17 application tables are defined in the `2026_11_03_1000xx` baseline migrations.
+- **Schema source of truth:** the Laravel migrations in `backend/database/migrations/` (22 in total). The 17 application tables are defined in the baseline migrations `2026_11_03_100001` to `100017`. One ordinary migration changes them afterwards: `2026_11_05_100001_add_visibility_to_event_request_history` (Phase 7, see table 13).
+- **Size:** 25 tables (17 application tables plus 8 framework tables) and 29 foreign keys.
 - **Initial data:** the idempotent seeders in `backend/database/seeders/` (`RoleSeeder`, `BarangaySeeder`, `ConcernCategorySeeder`).
 - **Models:** `backend/app/Models/`. There is one Eloquent model per application table, with the relationships described below.
 
@@ -106,12 +107,31 @@ Barangay event and activity requests. This table is independent of concerns and 
 - **Unique:** `reference_no`
 - **FK:** `user_id` → `users` (nullable), `barangay_id` → `barangays`
 - **Columns:** `organizer_name`, `contact_number`, `contact_email`, `event_title`, `event_type`, `purpose`, `proposed_date`, `proposed_start_time`, `proposed_end_time`, `proposed_venue`, `expected_attendees`, `status` (`submitted` / `for_review` / `for_revision` / `approved` / `rejected`), `submitted_at`, `updated_at`
+- **Indexes:** `status`, `barangay_id`, `proposed_date`
+- **Use (Phase 7):**
+  - `reference_no` is `BA-E-YYYY-XXXXXXXX` (8 random characters).
+  - `contact_number` is stored normalized (`09XXXXXXXXX`).
+  - `event_type` is one of the interim configured types, or `Other: <description>`.
+  - Times are stored as `HH:MM:00`.
+  - `user_id` stays NULL, because submissions are guest-only.
+  - `approved` and `rejected` are final.
+  - **Duplicate rule:** an open request with the same `contact_number`, `proposed_date`, and title (ignoring case and surrounding spaces) blocks a new one. This is enforced by the application, with a `cache_locks` lock for simultaneous submissions, **not** by a database constraint.
 
 ### 13. `event_request_history`
-Review decisions and status changes for event requests.
+Review decisions, status changes, requester updates, and internal notes for event requests.
 - **PK:** `history_id`
-- **FK:** `event_request_id` → `event_requests`, `reviewed_by` → `users` (NULL for requester-created entries)
-- **Columns:** `decision` (`submitted` / `under_review` / `approved` / `rejected` / `request_information` / `request_revision` / `resubmitted`), `previous_status`, `new_status`, `remarks`, `updated_at`
+- **FK:** `event_request_id` → `event_requests` (cascade), `reviewed_by` → `users` (NULL for requester entries)
+- **Columns:** `decision` (`submitted` / `under_review` / `approved` / `rejected` / `request_information` / `request_revision` / `resubmitted` / `internal_note`), `previous_status`, `new_status`, `remarks`, `is_public` (boolean, default 1), `updated_at`
+- **Index:** (`event_request_id`, `updated_at`)
+- **Phase 7 migration** (`2026_11_05_100001_add_visibility_to_event_request_history`):
+  - added `is_public` (NOT NULL, default 1, so existing rows stayed public) and the `internal_note` decision value;
+  - applied to `barangayassist_db` on 2026-11-05 (batch 2) after verification on SQLite and on a temporary MySQL database;
+  - its rollback refuses to run while internal notes exist, and never deletes rows.
+- **Use:**
+  - `submitted` and `resubmitted` entries are written by the requester (`reviewed_by` NULL).
+  - Decisions record the reviewer.
+  - `internal_note` entries have `is_public = 0` and an unchanged status; they are never shown to requesters.
+  - Public tracking shows only `is_public = 1` entries, without the reviewer.
 
 ### Supporting: `routing_destinations`
 Maps a category to the office, and optionally the default personnel, that should receive it. A NULL `barangay_id` means the rule applies to every barangay.
@@ -126,7 +146,12 @@ Maps a category to the office, and optionally the default personnel, that should
 ### Supporting: `event_request_attachments`
 Supporting documents for event requests.
 - **PK:** `attachment_id`
-- **FK:** `event_request_id` → `event_requests`
+- **FK:** `event_request_id` → `event_requests` (cascade)
+- **Columns:** `file_path`, `original_name`, `mime_type`, `file_size`, `uploaded_at`
+- **Use (Phase 7):**
+  - At most 3 per request: JPG, PNG, WebP (re-encoded) or PDF (checked, stored as uploaded), 5 MB each.
+  - `file_path` is `event-requests/<id>/<uuid>.<ext>` on the private `uploads` disk. It is hidden from every API response.
+  - `original_name` is cleaned and used only for display.
 
 ### Supporting: `login_attempts`
 Staff login attempts, used for rate limiting.
@@ -134,9 +159,10 @@ Staff login attempts, used for rate limiting.
 - **Indexes:** (`email`, `attempted_at`), (`ip_address`, `attempted_at`)
 
 ### Supporting: `reference_sequences`
-Per-prefix, per-year counters for reference numbers.
+Created in Phase 1 for sequential reference numbers.
 - **PK:** `sequence_key` (for example `C-2026`)
 - **Columns:** `current_value`
+- **Currently unused.** Since Phase 4, reference numbers are random 8-character codes (`BA-C-…` and `BA-E-…`), made unique by the `UNIQUE` index on `reference_no`. The table is kept empty.
 
 ## Foreign key summary (29)
 
@@ -186,6 +212,6 @@ These tables are created by Laravel and Sanctum migrations. They hold no applica
 |---|---|
 | `migrations` | Records which migrations have run (`php artisan migrate:status`) |
 | `sessions` | Sanctum SPA session storage (`SESSION_DRIVER=database`). `user_id` refers to `users.user_id`, with no foreign key constraint (Laravel default). |
-| `cache`, `cache_locks` | Cache store, also used by Laravel's rate limiter |
+| `cache`, `cache_locks` | Cache store (`CACHE_STORE=database`). Used by the rate limiters and, since Phase 7, by the event request duplicate lock (`event-request-submit:<sha1>` keys, released after each save). |
 | `jobs`, `job_batches`, `failed_jobs` | Queue tables (database queue driver) |
 | `personal_access_tokens` | Sanctum API tokens. Installed by Sanctum but unused, because the SPA uses cookie authentication. |

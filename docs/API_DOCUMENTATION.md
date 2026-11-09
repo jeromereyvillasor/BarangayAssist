@@ -46,6 +46,7 @@ Paginated lists will also include `links` and `meta`.
 | 404 | Resource or endpoint not found |
 | 405 | Method not allowed for this endpoint |
 | 419 | CSRF token missing or expired |
+| 409 | Conflict: the record changed since it was opened, the action is not allowed in its current status, or an identical event request is being submitted at the same moment |
 | 422 | Validation failed |
 | 429 | Too many attempts (rate limited) |
 | 503 | Database unavailable (health check) |
@@ -151,6 +152,86 @@ Rate limits:
 { "success": false, "message": "No concern matches that reference number and mobile number. Check both and try again." }
 ```
 
+### Public barangay event requests (Phase 7)
+
+No account is needed. `POST` endpoints need the CSRF cookie and header (`GET /sanctum/csrf-cookie` first). Event requests are **never processed by AI**.
+
+Values marked **[Interim]** are placeholders pending LGU confirmation, configurable in `config/barangayassist.php` through `EVENT_*` environment variables.
+
+#### `GET /api/public/event-types`
+The event types for the form, as a list of strings. **[Interim]** The current list: Community assembly or meeting, Sports or recreational activity, Cultural, religious, or festival activity, Clean-up or environmental activity, Health, education, or outreach activity, Fundraising or livelihood activity, Other.
+
+#### `POST /api/public/event-requests`
+Multipart form data. Rate limit: **5 per 10 minutes per IP** (`429`).
+
+| Field | Rule |
+|---|---|
+| `barangay_id` | Required; an existing, **active** barangay |
+| `organizer_name` | Required, 2–150 characters |
+| `contact_number` | Required; a valid Philippine mobile number (stored normalized, e.g. `09171234567`) |
+| `contact_email` | Optional; valid email, up to 190 characters (stored lower-case) |
+| `event_title` | Required, 5–200 characters |
+| `event_type` | Required; one of the event types |
+| `event_type_other` | Required when `event_type` is `Other`; 3–80 characters. Stored as `Other: <text>`. |
+| `purpose` | Required, 20–5,000 characters |
+| `proposed_date` | Required, `YYYY-MM-DD`, from today + 3 days to today + 365 days (Asia/Manila) **[Interim]** |
+| `proposed_start_time` | Required, `HH:MM` |
+| `proposed_end_time` | Optional, `HH:MM`, later than the start time |
+| `proposed_venue` | Required, 3–255 characters |
+| `expected_attendees` | Required whole number, 1–100,000 **[Interim]** |
+| `documents[]` | Optional; at most 3 files, each JPG, PNG, WebP, or PDF up to 5 MB |
+
+**Text and documents:** text fields have control characters removed and are trimmed. Images are re-encoded. PDFs are refused if they do not start with `%PDF-` or contain script, launch, automatic-action, embedded-file, rich-media, or XFA entries (`422` on `documents.N`).
+
+**Duplicates:** a request is refused (`422` on `event_title`) when an open request (Submitted, For Review, or For Revision) already has the same mobile number, date, and title (ignoring case and surrounding spaces). The existing reference number is not revealed.
+
+**Simultaneous identical submissions:** they wait for each other through a database lock, so only one is created. If the lock stays busy for 5 seconds, the answer is `409` "An identical event request is being submitted right now…".
+
+**Response `201`.** Only what the requester needs to track the request:
+```json
+{ "success": true, "data": { "reference_no": "BA-E-2026-7K4MQ9XD", "status": "submitted", "submitted_at": "2026-11-06T09:00:00+08:00" } }
+```
+
+#### `POST /api/public/event-requests/track`
+Body: `{ "reference_no", "contact_number" }`. The reference is matched regardless of case and spaces.
+
+**Rate limits:**
+- 10 per minute per IP;
+- after **5 failed attempts for one reference within 15 minutes**, that reference answers `429` with `Retry-After` (failures from updates count too).
+
+An unknown reference and a wrong mobile number return the same `404`: "No event request matches that reference number and mobile number. Check both and try again."
+
+**Response fields:**
+- `reference_no`, `status`, `event_title`, `event_type`, `event_type_option`, `event_type_other`, `barangay`, `purpose`;
+- `proposed_date`, `proposed_start_time`, `proposed_end_time`, `proposed_venue`, `expected_attendees`;
+- `submitted_at`, `last_updated_at`;
+- `documents[]` with `name` and `uploaded_at` only (no links);
+- `can_resubmit`, which is `true` only while For Revision;
+- `revision_request`, the latest request for information or revision, while For Revision;
+- `timeline[]` with `decision`, `status`, `remarks`, `updated_at`, **public entries only**.
+
+**Never included:** organizer contact details, reviewer names, internal notes, internal IDs, file paths.
+
+#### `POST /api/public/event-requests/resubmit`
+The requester's update while the request is **For Revision**. Multipart form data. Rate limit: 5 per 10 minutes per IP, plus the per-reference failure lockout above.
+
+| Field | Rule |
+|---|---|
+| `reference_no`, `contact_number` | Required; verified like tracking (`404` on mismatch) |
+| `response_note` | Required, 10–1,000 characters |
+| Event fields | Optional: `event_title`, `event_type` (+ `event_type_other`), `purpose`, `proposed_date`, `proposed_start_time`, `proposed_end_time`, `proposed_venue`, `expected_attendees`, `contact_email`. The rules are the same as for submission. The date limits apply only when the date changes, and a blank email keeps the stored one. |
+| `barangay_id`, `organizer_name` | **Prohibited** (`422`): they cannot be changed |
+| `documents[]` | Optional; existing plus new documents at most 3 |
+
+**Rules:**
+- `409` "This request is not waiting for your update." if the request is not For Revision.
+- The end time must be after the start time, after merging with the stored request.
+- The duplicate rule (and its lock) applies when the title or date changes.
+
+**On success (`200`, the public view):**
+- the status returns to For Review;
+- a public `resubmitted` history entry records "Requester response: …" and "Changes: …". The purpose and email are recorded only as "updated".
+
 ### Staff: citizen concerns
 
 All staff concern endpoints require a Sanctum session, an active account, and a staff role. `ConcernPolicy` decides which records each user may see:
@@ -253,6 +334,62 @@ Returns the updated concern detail. Errors: `409` when the concern is already as
 
 #### `POST /api/staff/concerns/{concern}/ai-analysis`
 Queues another analysis. Returns `202` with `{ "queued": true }`. `409` when the AI service is not configured ("The AI service is not configured. Classify this concern manually."), the concern is classified, assigned, or past review, or it already has 3 analyses. Limited to 10 requests per minute per user (`429`).
+
+### Staff: barangay event requests (Phase 7)
+
+All endpoints need a Sanctum session, an active account, and the **`administrator` or `authorized_personnel`** role. The route middleware and `EventRequestPolicy` enforce this. Assigned Personnel and residents get `403`; signed-out requests get the JSON `401`. `POST` needs the CSRF header.
+
+#### `GET /api/staff/event-requests`
+Paginated list, newest submission first. Contact details are not included.
+
+| Parameter | Rule |
+|---|---|
+| `status` | One of `submitted`, `for_review`, `for_revision`, `approved`, `rejected` |
+| `awaiting_decision` | Boolean; `1` limits the list to Submitted, For Review, and For Revision |
+| `barangay_id` | An existing barangay |
+| `search` | Part of a reference number, or of the title (ignoring case) |
+| `date_from`, `date_to` | `YYYY-MM-DD` (proposed date); `date_to` not before `date_from` |
+| `per_page` | 5–50 (default 15) |
+
+**Each item:** `event_request_id`, `reference_no`, `event_title`, `event_type`, `organizer_name`, `barangay`, `proposed_date`, `proposed_start_time`, `status`, `last_decision` (the latest public entry), `document_count`, `submitted_at`.
+
+#### `GET /api/staff/event-requests/{eventRequest}`
+**Response fields:**
+- the full request, with `organizer { name, contact_number, contact_email }`;
+- `attachments[]` (with a download `url`);
+- `history[]`, each entry with `decision`, statuses, `remarks`, `is_public`, `recorded_by` (the reviewer's name, `Requester`, or `System`), and `updated_at`;
+- `latest_history_id`, `allowed_actions[]`, `can_add_note`;
+- `same_date[]`: other requests on the same proposed date. **For information only; it never decides a request.**
+
+#### `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`
+Streams the document.
+- **Scope:** an attachment of another request gives `404`, and so does a missing file.
+- **How it is sent:** images inline, **PDFs always as `attachment`** (download).
+- **Headers:** `Content-Type`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: private, no-store`.
+
+#### `POST /api/staff/event-requests/{eventRequest}/decision`
+Body: `{ "action", "remarks", "expected_history_id" }`. `expected_history_id` is the `latest_history_id` the reviewer saw.
+
+| `action` | Allowed from | New status | `remarks` |
+|---|---|---|---|
+| `start_review` | submitted | for_review | Optional, up to 1,000 characters |
+| `request_information` | submitted, for_review | for_revision | **Required**, 10–1,000 |
+| `request_revision` | submitted, for_review | for_revision | **Required**, 10–1,000 |
+| `approve` | submitted, for_review | approved (final) | Optional, up to 1,000 |
+| `reject` | submitted, for_review, for_revision | rejected (final) | **Required**, 10–1,000 |
+
+**Responses:**
+- **`200`:** the updated detail. The decision is recorded with the reviewer and is visible to the requester **without the reviewer's name**.
+- **`409`** when the action is not allowed in the current status, or when a newer history entry exists ("This request changed since you opened it. Reload to see the latest.").
+- **`422`** for an unknown action or missing remarks.
+
+The decision runs in a transaction with the request row locked.
+
+#### `POST /api/staff/event-requests/{eventRequest}/notes`
+Body: `{ "note" }`, 3–2,000 characters. Adds an **internal note**: decision `internal_note`, `is_public` false, status unchanged.
+- Allowed in any status, including Approved and Rejected.
+- Never shown to the requester.
+- Returns `201` with the updated detail.
 
 ### Authentication
 
@@ -419,4 +556,4 @@ A read-only list of the usable destinations for a concern with this category and
 
 ## Planned (not yet implemented)
 
-Event requests (Phase 7), and status management and reports (Phase 8), will be documented here as they are built.
+Concern status updates after assignment (In Progress, Resolved), resolution notes, reassignment, and reports (Phase 8) will be documented here when they are built. No external AI provider endpoint and no notifications (email or SMS) exist.

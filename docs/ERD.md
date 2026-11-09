@@ -150,15 +150,23 @@ erDiagram
         int attachment_id PK
         int event_request_id FK
         varchar file_path
+        varchar original_name
+        varchar mime_type
+        int file_size
     }
     EVENT_REQUEST_HISTORY {
         int history_id PK
         int event_request_id FK
         int reviewed_by FK
         enum decision
+        enum previous_status
+        enum new_status
         text remarks
+        boolean is_public
         datetime updated_at
     }
 ```
 
-`LOGIN_ATTEMPTS` and `REFERENCE_SEQUENCES` are standalone supporting tables with no foreign keys, so they are omitted from the diagram.
+`LOGIN_ATTEMPTS` and `REFERENCE_SEQUENCES` are standalone supporting tables with no foreign keys, so they are omitted from the diagram. `REFERENCE_SEQUENCES` is currently unused (reference numbers are random).
+
+`EVENT_REQUEST_HISTORY.is_public` and the `internal_note` decision were added in Phase 7 by migration `2026_11_05_100001_add_visibility_to_event_request_history`. Internal notes (`is_public = false`) are visible only to authorized staff.
