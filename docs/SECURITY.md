@@ -8,6 +8,7 @@ This document describes the controls **implemented and tested** in the current c
 - **Sign-in limits:**
   - 20 attempts per minute per IP address;
   - 5 failed attempts per email address and IP within 60 seconds;
+  - 10 failed attempts per account (the email address, ignoring letter case and surrounding spaces) from any IP within 15 minutes. It counts unregistered addresses too, so the limit never reveals whether an account exists, and a successful sign-in clears it;
   - every attempt is recorded in `login_attempts`.
 - **Session handling:**
   - the session ID is regenerated at sign-in;
@@ -86,11 +87,21 @@ All limits are configurable through `CONCERN_*` and `EVENT_*` environment variab
 ## Interim privacy wording
 The privacy notice on the event request form, the public history wording, and the event request limits are **[Interim]**, pending LGU and Data Protection Officer approval. Data-retention periods are not defined.
 
+## Deployment requirements (not yet applied)
+The system runs only in local development. Before a production deployment:
+- **HTTPS and secure cookies.** Serve the application over HTTPS and set `SESSION_SECURE_COOKIE=true`, so session cookies are never sent over plain HTTP. Keep it empty for local development over `http://`. Also set `APP_URL`, `FRONTEND_URL`, and `SANCTUM_STATEFUL_DOMAINS` to the production addresses, and `APP_DEBUG=false`.
+- **Trusted proxies.** The public rate limits, the per email + IP sign-in limit, and the `login_attempts` records use the client IP address (`$request->ip()`). Tracking lockouts and the per-account sign-in limit do not: they are keyed by reference number and by email address. Behind a reverse proxy or load balancer, configure `$middleware->trustProxies(at: [...])` in `backend/bootstrap/app.php` with the proxy's own address(es):
+  - **Not configured:** every visitor appears to come from the proxy, so all clients share one rate-limit budget.
+  - **Configured too broadly** (for example `*` on a public network): clients can forge `X-Forwarded-For` and escape the limits.
+
+  Nothing is configured today, which is correct while the application is served directly.
+- **Security headers.** Add headers such as `X-Content-Type-Options`, `X-Frame-Options` (or a CSP `frame-ancestors`), and `Strict-Transport-Security` at the web server. Today only file downloads set their own safe headers.
+
 ## Known limitations
 1. **PDF checks are text-based.** Objects inside compressed object streams are not inspected, and there is no malware scanner. PDFs are only downloaded, never displayed, and only staff can download them.
 2. **Tracking and requester updates rely on the reference number plus the mobile number.** Anyone holding both can see the public view or update a request that is For Revision. Lockouts and rate limits reduce guessing.
 3. **The duplicate lock lasts 10 seconds.** A save that took longer could let an identical request through. Saves measured during testing took well under a second. The protection also needs a shared cache store: the database store, as configured.
 4. **Titles that differ only by inner spacing** are not treated as duplicates.
-5. **Rate limits are per IP address.** Users behind one shared address share a limit.
+5. **Most rate limits are per IP address.** Users behind one shared address share a limit. The per-account sign-in limit has the opposite trade-off: someone who knows a staff email address can make it unusable for 15 minutes by sending 10 wrong passwords. The account and its password are not affected, and the limit ends by itself.
 6. **Local development only.** There is no HTTPS, production web server, backup, or monitoring configuration yet.
 7. **No compliance or external review.** There has been no external security review and no Data Privacy Act compliance assessment.

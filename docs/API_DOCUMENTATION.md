@@ -573,6 +573,7 @@ The email is trimmed and lower-cased before it is checked.
 | 403 | The password is correct but the role is not a staff role | "This sign-in is for authorized LGU and barangay personnel only." |
 | 429 | 5 failed attempts for the same email and IP within 60 s | "Too many sign-in attempts. Try again in N seconds." plus a `Retry-After` header |
 | 429 | More than 20 sign-in requests from one IP per minute | `throttle:login` limiter |
+| 429 | 10 failed attempts for the same email (letter case ignored) from any IP within 15 minutes | Same message and `Retry-After`. Unregistered addresses are counted the same way, so this does not reveal whether an account exists. A successful sign-in clears the count. |
 | 400 | The request did not come from a configured frontend origin | "Sign-in is only available from the BarangayAssist web application." |
 | 419 | The CSRF token is missing or expired | The frontend refreshes the CSRF cookie and retries once |
 

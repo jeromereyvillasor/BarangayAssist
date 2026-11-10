@@ -19,7 +19,7 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-11): 565 tests, 5,395 assertions, all passing. Pint passes.**
+**Latest result (2026-11-11): 576 tests, 5,560 assertions, all passing. Pint passes.**
 
 Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` covers the deprecated `/api` alias:
 - route parity (47 routes under each prefix, with the same methods, actions, and middleware);
@@ -39,6 +39,7 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
 | Model factories | `tests/Feature/Factories` | 45 | 1,158 |
 | List filtering and query counts | `tests/Feature/Filtering` | 41 | 328 |
 | List sorting | `tests/Feature/Sorting` | 111 | 398 |
+| Security hardening (CP-07) | `tests/Feature/Security` | 11 | 165 |
 
 **List filtering (`tests/Feature/Filtering`):**
 - `ListFilteringTest`:
@@ -56,6 +57,19 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
   - the end-date comparison (a plain `<=` misses the last day on SQLite, where dates carry `00:00:00`);
   - the `true`/`false` handling;
   - two eager loads.
+
+**Security hardening (`tests/Feature/Security`):**
+- `RecordAccessAndExposureTest`:
+  - **Former assignee:** after a concern is reassigned, the former assignee gets `403` on its detail and photo download, no longer sees it in the list (including by reference search), and their dashboard count drops to 0, while the new assignee has access.
+  - **List fields:** the staff concern and event request list items have exactly their allow-listed fields, with no contact details, submitter or organizer contacts, remarks, or reviewer, while the detail responses still include contacts.
+- `AccountSignInLimitTest`: the per-account sign-in limit. The test checks:
+  - 10 failures from 10 different IPs lock the account, even for the correct password, with `429` and `Retry-After` up to 900 s;
+  - 9 failures do not lock it, and a successful sign-in clears the count;
+  - the limit ends after 15 minutes;
+  - letter case and spaces share one count, and other accounts are unaffected;
+  - registered and unregistered addresses get the same answer;
+  - the existing per email + IP limit still applies first.
+- **Mutation check (2026-11-11):** 3 of 3 caught: not counting account failures, not clearing the count on success, and a policy that ignores whether the assignment is current.
 
 **List sorting (`tests/Feature/Sorting/ListSortingTest.php`):**
 - **What is covered:**
