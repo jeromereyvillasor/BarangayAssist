@@ -16,7 +16,7 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 8 | Status management and summary reports | Pending |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
-After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-05, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
+After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-06, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
 
 ## Backend migration: native PHP to Laravel (2026-11-03)
 
@@ -75,7 +75,7 @@ Each checkpoint was developed on its own branch and merged into `main` through a
 - **API documentation:** how to call the API directly (CSRF cookie, cookie jar, frontend `Referer`), and clearer list filter and validation rules.
 - **CSRF documentation corrected** (`docs/API_DOCUMENTATION.md`, `docs/SECURITY.md`): the CSRF check applies to requests from the web app. Other clients get no session (sign-in is refused), and public endpoints still validate and rate-limit them. Application behaviour was not changed.
 
-**CP-05 — API query filtering** (this checkpoint)
+**CP-05 — API query filtering** (commit `da68b51`, pull request #5, 2026-11-11)
 - **Routing destinations:** `search` now matches the category or office name. Before, it was validated but ignored.
 - **Concern dates:** `date_from` / `date_to` are the preferred names for the submission-date filter, matching the event request list. `from` / `to` stay accepted as aliases, and an alias with a different value from its new name is `422`. The staff concern page sends the new names and still reads old bookmarked URLs.
 - **Event request dates:** the proposed-date range uses plain comparisons (`>=` start, `<` the day after the end) instead of `whereDate()`, so the column's index can be used. Results are unchanged, including the last day on SQLite.
@@ -85,6 +85,18 @@ Each checkpoint was developed on its own branch and merged into `main` through a
   - query-count (N+1) tests on all eight list endpoints;
   - pagination, invalid, array, repeated, unknown, and conflicting parameters.
 - **No changes to:** the schema, indexes, permissions, sorting, or the filters available on each list.
+
+**CP-06 — API sorting** (this checkpoint)
+- **Stable order:** offices and staff accounts now end their default order with the primary key, because names can repeat and pages could otherwise overlap or skip rows. So do the admin office and user lookups and the event request detail's "same date" list.
+- **A `sort` parameter on the six paginated lists:**
+  - up to two allow-listed fields, with `-` for descending;
+  - the primary key is always appended;
+  - without `sort`, the default order is unchanged;
+  - invalid values are `422`.
+- **How it is built:** the trait `App\Http\Requests\AcceptsSortParameter` maps public names to fixed columns, so client text never reaches the query.
+- **Statuses in workflow order:** the concern and event request statuses sort in workflow order through a `CASE` over the model's status constants. MySQL already sorts an `ENUM` by its declared order, but SQLite would sort it alphabetically.
+- **Not sortable:** categories and barangays, which are not paginated, still ignore `sort`.
+- **No changes to:** the frontend, the schema, indexes, or permissions.
 
 ## Phase 7 — barangay event request management (2026-11-05 to 2026-11-06)
 
@@ -516,5 +528,6 @@ The paths below are recorded as they were introduced. Since CP-03 every endpoint
   - staff, administrators and authorized personnel only: `GET /api/staff/event-requests`, `GET /api/staff/event-requests/{eventRequest}`, `POST /api/staff/event-requests/{eventRequest}/decision`, `POST /api/staff/event-requests/{eventRequest}/notes`, `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`;
   - new `409` responses: a decision based on an outdated view, a disallowed status transition, an update outside For Revision, and a busy duplicate lock.
 - In total, `routes/api.php` defines 47 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
+- CP-06: `sort` on the concern, event request, office, user, personnel, and routing destination lists; stable primary-key tie-breakers on every paginated list.
 - CP-05: `GET /api/v1/staff/concerns` accepts `date_from` / `date_to` (the older `from` / `to` remain); `GET /api/v1/admin/routing-destinations` applies `search`; the awaiting flags accept `true` / `false`.
 - CP-03: the same 47 endpoints under `/api/v1`, and under the deprecated `/api` alias with `Deprecation` and `Link` headers. CP-01: `GET /api/v1/health` answers `503` with the standard failure envelope when the database is unreachable.

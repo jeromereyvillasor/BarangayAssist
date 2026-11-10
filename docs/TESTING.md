@@ -19,7 +19,7 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-11): 454 tests, 4,993 assertions, all passing. Pint passes.**
+**Latest result (2026-11-11): 565 tests, 5,395 assertions, all passing. Pint passes.**
 
 Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` covers the deprecated `/api` alias:
 - route parity (47 routes under each prefix, with the same methods, actions, and middleware);
@@ -37,7 +37,8 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
 | AI-assisted classification, review, initial assignment (Phase 6) | `tests/Feature/Review` | 42 | 410 |
 | Event requests (Phase 7) | `tests/Feature/EventRequests` | 99 | 672 |
 | Model factories | `tests/Feature/Factories` | 45 | 1,158 |
-| List filtering and query counts | `tests/Feature/Filtering` | 41 | 324 |
+| List filtering and query counts | `tests/Feature/Filtering` | 41 | 328 |
+| List sorting | `tests/Feature/Sorting` | 111 | 398 |
 
 **List filtering (`tests/Feature/Filtering`):**
 - `ListFilteringTest`:
@@ -55,6 +56,24 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
   - the end-date comparison (a plain `<=` misses the last day on SQLite, where dates carry `00:00:00`);
   - the `true`/`false` handling;
   - two eager loads.
+
+**List sorting (`tests/Feature/Sorting/ListSortingTest.php`):**
+- **What is covered:**
+  - every allowed `sort` field on the six paginated lists, ascending and descending, plus a two-field sort for each list;
+  - the unchanged default order of all eight lists;
+  - stable pages when office names or staff names repeat;
+  - history and tracking timelines staying oldest-first (the frontend reverses them);
+  - 24 invalid `sort` values (unknown, related, empty, repeated, more than two, array, capitals, spaces, injection-style, too long, and the legacy alias), plus an empty `sort=`;
+  - sorting combined with filters and pagination links, the Assigned Personnel scope, legacy-alias parity, and flat query counts;
+  - authorization before validation: a malformed `sort` sent to each of the six lists by five caller types (signed out, resident, Assigned Personnel, Authorized Personnel, Administrator). Signed-out callers get `401` and roles without access get `403`, with no field errors; only roles that may use the list get the `422` (30 cases);
+  - a field ending in a newline fails the character check (the pattern uses `\z`, not `$`).
+- **How expected orders are computed:** in PHP from the stored values, not by repeating the controller's query.
+- **Tie-breakers need a SQL-level test:** in the SQLite test database the primary key is the row ID, and tied rows come back in row-ID order even without a tie-breaker. The results alone therefore cannot prove the tie-breaker exists; MySQL makes no such promise. `test_paginated_queries_always_end_with_the_primary_key` checks the generated `ORDER BY` instead.
+- **Mutation check (2026-11-11):** 10 of 10 deliberate breaks were caught:
+  - the tie-breaker, the workflow status order, and the direction;
+  - the allow-list, the two-field limit, the repeated-field check, and the array guard (without it, an array value caused a 500);
+  - the concern default order;
+  - the office and user default tie-breakers. These two were caught only after the SQL-level test was added.
 
 **Event request coverage includes:**
 - the migration (on SQLite);

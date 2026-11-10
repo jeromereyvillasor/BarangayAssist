@@ -42,8 +42,8 @@ class EventRequestController extends Controller
             // "Before the next day" keeps the end date inclusive however the date is stored.
             ->when($filters['date_from'] ?? null, fn ($q, $from) => $q->where('proposed_date', '>=', $from))
             ->when($filters['date_to'] ?? null, fn ($q, $to) => $q->where('proposed_date', '<', CarbonImmutable::parse($to)->addDay()->toDateString()))
-            ->orderByDesc('submitted_at')
-            ->orderByDesc('event_request_id')
+            // ?sort= (allow-listed) or the default: newest submission first.
+            ->tap(fn ($q) => $request->applySort($q, 'event_request_id', fn ($d) => $d->orderByDesc('submitted_at')->orderByDesc('event_request_id')))
             ->paginate($filters['per_page'] ?? 15)
             ->withQueryString();
 

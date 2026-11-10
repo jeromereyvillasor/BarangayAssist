@@ -26,7 +26,7 @@ class PersonnelController extends Controller
             ->when($request->searchPattern(), fn ($q, $pattern) => $q->where(fn ($w) => $w
                 ->where('position', 'like', $pattern)
                 ->orWhereHas('user', fn ($u) => $u->where('full_name', 'like', $pattern)->orWhere('email', 'like', $pattern))))
-            ->orderBy('personnel_id')
+            ->tap(fn ($q) => $request->applySort($q, 'personnel_id', fn ($d) => $d->orderBy('personnel_id')))
             ->paginate($request->perPage())
             ->withQueryString();
 

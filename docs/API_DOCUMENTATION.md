@@ -131,7 +131,7 @@ These rules apply to every list endpoint below.
 
 - **Filters combine with AND.** Each filter narrows the result.
 - **Access scope comes first.** For example, Assigned Personnel see only the concerns currently assigned to them, so no filter can show anything outside a user's own access. `meta.total` counts only what the user may see.
-- **Empty values are ignored** (`?status=`), and so are **unknown parameters** (for example `sort` or `category_id` on the concern list). Nothing in the response says that a parameter was ignored.
+- **Empty values are ignored** (`?status=`), and so are **unknown parameters** (for example `category_id` on the concern list, or `sort` on the categories and barangays lists). Nothing in the response says that a parameter was ignored.
 - **Conflicting filters** return an empty list (`200`), not an error. For example, `status=assigned&awaiting_review=1` matches nothing.
 - **Array values** (`status[]=…`) are refused with `422`. A **repeated parameter** (`status=a&status=b`) uses its last value, as PHP reads query strings.
 - **Boolean flags** (`awaiting_review`, `awaiting_decision`) accept `1`, `0`, `true`, and `false` (any letter case). Any other value is `422`.
@@ -155,6 +155,50 @@ These rules apply to every list endpoint below.
 | `GET /api/v1/admin/barangays` | `status`, `search` (barangay name) | Not paginated |
 
 Admin `search` values are up to 100 characters. On the two lists that are not paginated, valid `page` and `per_page` values are accepted but have no effect; out-of-range values return HTTP 422.
+
+## Sorting
+
+The six paginated lists accept a `sort` parameter. Without it, each list keeps its default order.
+
+**Syntax.**
+- Up to **two** comma-separated field names, with no spaces. A leading `-` means descending; no prefix means ascending.
+- Examples: `sort=-submitted_at`, `sort=status,-submitted_at`.
+
+**Tie-breaker.** The list's primary key is always added last, ascending. Rows with equal values therefore keep a fixed order, and paging through them never repeats or skips a row. The default orders end with the primary key too.
+
+| List | Sort fields | Default order (no `sort`) |
+|---|---|---|
+| `GET /api/v1/staff/concerns` | `submitted_at`, `status`, `reference_no` | newest submission first (`submitted_at` desc, then `concern_id` desc) |
+| `GET /api/v1/staff/event-requests` | `submitted_at`, `proposed_date`, `status`, `event_title` | newest submission first (`submitted_at` desc, then `event_request_id` desc) |
+| `GET /api/v1/admin/offices` | `office_name`, `status`, `created_at` | `office_name`, then `office_id` |
+| `GET /api/v1/admin/users` | `full_name`, `email`, `account_status`, `last_login_at` | `full_name`, then `user_id` |
+| `GET /api/v1/admin/personnel` | `personnel_id`, `position`, `status` | `personnel_id` |
+| `GET /api/v1/admin/routing-destinations` | `category_id`, `status`, `created_at` | `category_id`, then rules for every barangay first, then `routing_id` |
+
+**How values compare.**
+- **Status:** the concern and event request `status` fields sort in **workflow order**, not alphabetically:
+  - concerns: Submitted, For Review, Assigned, In Progress, Resolved;
+  - event requests: Submitted, For Review, For Revision, Approved, Rejected.
+- **Other status fields:** `active`, `inactive`, `locked` sort in that order.
+- **Text:** follows the database collation; on MySQL, letter case is ignored.
+- **Empty values:** an empty `last_login_at` sorts first in ascending order and last in descending order.
+
+**Refused with `422`** (error under `sort`):
+- a field that is not in the list, including related names such as a barangay name;
+- an empty field (`sort=status,` or `sort=-`);
+- the same field twice (`sort=status,-status`);
+- more than two fields;
+- an array (`sort[]=…`);
+- capital letters, spaces, or any character other than lower-case letters, underscores, and the leading `-`;
+- more than 100 characters.
+
+**Other behaviour.**
+- An empty `sort=` is ignored like any empty filter, so the default order is used.
+- `sort` combines with every filter. It never widens what a user may see, because the access scope is applied first.
+- Pagination `links` keep `sort`.
+- The deprecated `/api` alias sorts the same way.
+- On `categories` and `barangays`, which are not paginated, `sort` is not supported and is ignored. They are always ordered by name.
+- **How it is built:** each field name maps to a fixed database column defined in code. The text the client sends is never placed in the query.
 
 ## Endpoints
 
@@ -352,7 +396,7 @@ Classification review and the initial assignment are described under "Staff: AI-
 Every barangay, **including inactive ones**, with `barangay_id`, `barangay_name`, and `status`, for filtering existing concerns. Requires a Sanctum session and a staff role. The public form keeps using the active-only `GET /api/v1/public/barangays`.
 
 #### `GET /api/v1/staff/concerns`
-Paginated list, newest first. Contact details are not included.
+Paginated list, newest first by default (see "Sorting" for `sort`). Contact details are not included.
 
 **Query parameters:**
 
@@ -366,6 +410,7 @@ Paginated list, newest first. Contact details are not included.
 | `from`, `to` | Older names for `date_from` and `date_to`, still accepted. Sending an older name and its new name together is allowed only with the same value; different values are `422`. |
 | `per_page` | 5–50 (default 15) |
 | `page` | page number |
+| `sort` | Optional; `submitted_at`, `status`, `reference_no` (see "Sorting") |
 
 The response is `{ "data": [ … ], "links": { … }, "meta": { "current_page", "last_page", "per_page", "total", "from", "to", … }, "success": true }`.
 
@@ -449,7 +494,7 @@ Queues another analysis. Returns `202` with `{ "queued": true }`. `409` when the
 All endpoints need a Sanctum session, an active account, and the **`administrator` or `authorized_personnel`** role. The route middleware and `EventRequestPolicy` enforce this. Assigned Personnel and residents get `403`; signed-out requests get the JSON `401`. `POST` needs the CSRF header.
 
 #### `GET /api/v1/staff/event-requests`
-Paginated list, newest submission first. Contact details are not included.
+Paginated list, newest submission first by default (see "Sorting" for `sort`). Contact details are not included.
 
 | Parameter | Rule |
 |---|---|
@@ -460,6 +505,7 @@ Paginated list, newest submission first. Contact details are not included.
 | `date_from`, `date_to` | `YYYY-MM-DD`, the **proposed** date, inclusive; `date_to` not before `date_from` |
 | `per_page` | 5–50 (default 15) |
 | `page` | Page number |
+| `sort` | Optional; `submitted_at`, `proposed_date`, `status`, `event_title` (see "Sorting") |
 
 **Each item:** `event_request_id`, `reference_no`, `event_title`, `event_type`, `organizer_name`, `barangay`, `proposed_date`, `proposed_start_time`, `status`, `last_decision` (the latest public entry), `document_count`, `submitted_at`.
 
@@ -595,7 +641,7 @@ Every endpoint below requires a Sanctum session, an active account, and the **`a
 - Other roles get `403`; signed-out requests get the JSON `401`.
 - `POST` and `PATCH` need the CSRF header.
 - **There are no delete endpoints.** Records are deactivated with `PATCH {"status": "inactive"}` (accounts use `account_status`), which keeps history intact.
-- **Paginated lists** (`offices`, `users`, `personnel`, `routing-destinations`) accept `search`, `status`, `page`, and `per_page` (5–100, default 25), and return `data`, `links`, and `meta`. What `search` matches on each list is shown in "List filters and pagination".
+- **Paginated lists** (`offices`, `users`, `personnel`, `routing-destinations`) accept `search`, `status`, `page`, and `per_page` (5–100, default 25), and return `data`, `links`, and `meta`. What `search` matches on each list is shown in "List filters and pagination". They also accept `sort` (see "Sorting").
 - **`status` filter values per list:** `users` accepts `active`, `inactive`, or `locked`; every other list accepts only `active` or `inactive`. Any other value is a `422`.
 - **`categories` and `barangays`** return every matching record without pagination. Valid `page` and `per_page` values are accepted but have no effect; out-of-range values return HTTP 422.
 

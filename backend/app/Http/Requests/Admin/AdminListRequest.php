@@ -2,12 +2,15 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Http\Requests\AcceptsSortParameter;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /** Common filters for configuration list endpoints. */
 class AdminListRequest extends FormRequest
 {
+    use AcceptsSortParameter;
+
     public function authorize(): bool
     {
         return true;
@@ -21,6 +24,9 @@ class AdminListRequest extends FormRequest
             'status' => ['nullable', 'string', Rule::in($this->statusValues())],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
+            // Only lists that define sortable fields accept `sort` (the paginated ones);
+            // on the others it stays an ignored, unknown parameter.
+            ...($this->sortable() === [] ? [] : ['sort' => $this->sortRules()]),
             ...$this->filters(),
         ];
     }

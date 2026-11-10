@@ -320,8 +320,18 @@ class ListFilteringTest extends AdminTestCase
         EventRequest::factory()->count(2)->create();
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
 
-        $this->assertSame($this->ids('/api/v1/staff/concerns', 'concern_id'), $this->ids('/api/v1/staff/concerns?sort=-concern_id&category_id=1&unknown=1', 'concern_id'));
-        $this->assertSame($this->ids('/api/v1/staff/event-requests', 'event_request_id'), $this->ids('/api/v1/staff/event-requests?sort=title&office_id=2', 'event_request_id'));
+        $this->assertSame($this->ids('/api/v1/staff/concerns', 'concern_id'), $this->ids('/api/v1/staff/concerns?category_id=1&unknown=1', 'concern_id'));
+        $this->assertSame($this->ids('/api/v1/staff/event-requests', 'event_request_id'), $this->ids('/api/v1/staff/event-requests?office_id=2&order=asc', 'event_request_id'));
+
+        // Since CP-06, `sort` is supported on the six paginated lists (see ListSortingTest);
+        // on the two lists without sorting it is still an unknown, ignored parameter.
+        $this->actingAsAdmin();
+        foreach (['/api/v1/admin/categories' => 'category_id', '/api/v1/admin/barangays' => 'barangay_id'] as $url => $key) {
+            $this->assertSame(
+                collect($this->getJson($url)->json('data'))->pluck($key)->all(),
+                collect($this->getJson($url.'?sort=-'.$key.'&unknown=1')->assertOk()->json('data'))->pluck($key)->all(),
+            );
+        }
     }
 
     public function test_conflicting_filters_return_an_empty_list(): void

@@ -78,6 +78,7 @@ class StaffEventRequestDetailResource extends JsonResource
                 ->whereKeyNot($this->event_request_id)
                 ->with('barangay:barangay_id,barangay_name')
                 ->orderBy('proposed_start_time')
+                ->orderBy('event_request_id')
                 ->get(['event_request_id', 'reference_no', 'event_title', 'proposed_venue', 'proposed_start_time', 'status', 'barangay_id'])
                 ->map(fn (EventRequest $other) => [
                     'event_request_id' => $other->event_request_id,
