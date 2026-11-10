@@ -19,11 +19,11 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-06): 338 tests, 2,775 assertions, all passing. Pint passes.**
+**Latest result (2026-11-10): 354 tests, 2,869 assertions, all passing. Pint passes.**
 
 | Area | Folder | Tests | Assertions |
 |---|---|---|---|
-| Authentication, authorization, public API, overview, isolation, commands | `tests/Feature/*.php` | 49 | 646 |
+| Authentication, authorization, public API, API response contract, overview, isolation, commands | `tests/Feature/*.php` | 65 | 740 |
 | Administrative configuration (Phase 5) | `tests/Feature/Admin` | 60 | 594 |
 | AI components: sanitizer, response checks, provider binding | `tests/Feature/Ai` | 31 | 84 |
 | Citizen concerns: submission, tracking, staff access (Phase 4) | `tests/Feature/Concerns` | 57 | 369 |
