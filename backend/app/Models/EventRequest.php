@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use Database\Factories\EventRequestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -20,6 +22,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Hidden(['contact_number', 'contact_email'])]
 class EventRequest extends Model
 {
+    /** @use HasFactory<EventRequestFactory> */
+    use HasFactory;
+
     public const CREATED_AT = 'submitted_at';
 
     public const STATUSES = ['submitted', 'for_review', 'for_revision', 'approved', 'rejected'];
