@@ -12,6 +12,7 @@ use App\Models\EventRequest;
 use App\Services\EventRequests\EventRequestDecisionService;
 use App\Services\EventRequests\EventRequestNoteService;
 use App\Services\ReferenceNumberService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
 
@@ -36,8 +37,11 @@ class EventRequestController extends Controller
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('reference_no', 'like', '%'.addcslashes(ReferenceNumberService::normalize($search), '%_\\').'%')
                 ->orWhereRaw('LOWER(event_title) LIKE ?', ['%'.addcslashes(mb_strtolower($search), '%_\\').'%'])))
-            ->when($filters['date_from'] ?? null, fn ($q, $from) => $q->whereDate('proposed_date', '>=', $from))
-            ->when($filters['date_to'] ?? null, fn ($q, $to) => $q->whereDate('proposed_date', '<=', $to))
+            // Inclusive proposed-date range as plain comparisons on the column, so the
+            // idx_event_requests_date index can be used (whereDate() wraps it in DATE()).
+            // "Before the next day" keeps the end date inclusive however the date is stored.
+            ->when($filters['date_from'] ?? null, fn ($q, $from) => $q->where('proposed_date', '>=', $from))
+            ->when($filters['date_to'] ?? null, fn ($q, $to) => $q->where('proposed_date', '<', CarbonImmutable::parse($to)->addDay()->toDateString()))
             ->orderByDesc('submitted_at')
             ->orderByDesc('event_request_id')
             ->paginate($filters['per_page'] ?? 15)

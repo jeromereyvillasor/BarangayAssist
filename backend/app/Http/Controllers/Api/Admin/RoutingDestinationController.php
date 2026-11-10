@@ -40,6 +40,10 @@ class RoutingDestinationController extends Controller
             ->when($barangay === 'all', fn ($q) => $q->whereNull('barangay_id'))
             ->when(is_numeric($barangay), fn ($q) => $q->where('barangay_id', (int) $barangay))
             ->when($request->validated('status'), fn ($q, $status) => $q->where('status', $status))
+            // Category or office name; grouped so it narrows the other filters (AND).
+            ->when($request->searchPattern(), fn ($q, $pattern) => $q->where(fn ($w) => $w
+                ->whereHas('category', fn ($c) => $c->where('category_name', 'like', $pattern))
+                ->orWhereHas('office', fn ($o) => $o->where('office_name', 'like', $pattern))))
             ->orderBy('category_id')
             ->orderByRaw('barangay_id IS NULL DESC')
             ->orderBy('routing_id')
