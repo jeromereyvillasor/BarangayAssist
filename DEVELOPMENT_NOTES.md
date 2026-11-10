@@ -16,6 +16,8 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 8 | Status management and summary reports | Pending |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
+After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-04, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
+
 ## Backend migration: native PHP to Laravel (2026-11-03)
 
 The project owner made Laravel the official backend framework, replacing the original native PHP instruction. The React frontend is unchanged apart from its API proxy target.
@@ -38,6 +40,39 @@ The project owner made Laravel the official backend framework, replacing the ori
 12. **Old files removed.** The native PHP backend files and `schema.sql` / `seed.sql` were removed; they remain in git history.
 
 **Rule for the live database:** never run `migrate:fresh`, `migrate:refresh`, `db:wipe`, `DROP DATABASE`, or `TRUNCATE`.
+
+## API improvement checkpoints (2026-11-10 to 2026-11-11)
+
+Each checkpoint was developed on its own branch and merged into `main` through a GitHub pull request after the project owner's review. None of them changed the database schema.
+
+**CP-01 — API response contract** (commit `574a7ab`, pull request #1, 2026-11-10)
+- `GET /api/health` returns the standard failure envelope (`{ "success": false, "message": "The database is unavailable." }`, HTTP 503) when the database is unreachable. Before, it answered 503 with `"success": true`.
+- `Controller::ok()` refuses any non-2xx status, so `success` always matches the HTTP status.
+- `tests/Feature/ApiResponseContractTest.php` covers the success shapes and every error mapping in `bootstrap/app.php`. The contract is documented in `docs/API_DOCUMENTATION.md`.
+- The course's `{ data, message, status }` format was not adopted: every frontend call depends on `{ success, data }`.
+
+**CP-02 — model factories** (commit `cb11d20`, pull request #2, 2026-11-10)
+- Test-only factories for offices, personnel, concerns, and event requests, beside the existing `UserFactory`. The models only gained `HasFactory`.
+- The states mirror the real workflows:
+  - concerns: `forReview`, `assigned`;
+  - event requests: `underReview`, `forRevision`, `approved`, `rejected`, `otherType`.
+- Only valid workflow actors are accepted: reviewers must be active Administrators or Authorized Personnel, and assignees must pass `RoutingConfigurationService::assignmentProblem()`. `assigned()` also ensures a usable routing destination and never works around an inactive rule.
+- Proposed dates come from `EventRequestRules`, and impossible date limits stop the factory. Creation runs in a transaction, so a refused state leaves no partial records.
+- See "Model factories" in `docs/TESTING.md`.
+
+**CP-03 — API versioning** (commit `3f32900`, pull request #3, 2026-11-11)
+- `/api/v1` is the official prefix. The unversioned `/api/...` URLs remain as a temporary, deprecated alias of the same routes, middleware, and rate limits; there is no controller duplication.
+- `App\Http\Middleware\DeprecatedApiAlias` adds two headers to every response under the alias, including errors and unknown paths:
+  - `Deprecation: @1794240000`, the RFC 9745 form of 2026-11-10 00:00 Asia/Manila, the deprecation date the project owner approved;
+  - `Link: </api/v1/...>; rel="successor-version"`.
+- No removal date has been approved, so no `Sunset` header is sent. The prefix and the date are defined in `App\Support\ApiVersion`.
+- The React client, the attachment URLs, the PHPUnit tests (307 URLs), and the HTTP scripts (139 URLs) use `/api/v1`.
+- `tests/Feature/ApiVersioningTest.php` covers route parity (47 routes under each prefix), the headers, Sanctum through v1, shared rate limits, attachments, and unknown versions.
+
+**CP-04 — API documentation and developer experience** (this checkpoint)
+- **`composer setup` is now non-destructive.** It no longer runs `php artisan migrate --force` or frontend npm commands, and it generates `APP_KEY` only when `.env` has none.
+- **README:** the Node.js requirement (20.19+ or 22.12+, required by Vite 8), `composer dev`, `composer test`, `VITE_API_TARGET`, and a troubleshooting section. The fixed test count was replaced by a link to `docs/TESTING.md`.
+- **API documentation:** how to call the API directly (CSRF cookie, cookie jar, frontend `Referer`), and clearer list filter and validation rules.
 
 ## Phase 7 — barangay event request management (2026-11-05 to 2026-11-06)
 
@@ -456,6 +491,8 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
 
 ## API changes
 
+The paths below are recorded as they were introduced. Since CP-03 every endpoint is served under `/api/v1` (for example `GET /api/v1/health`), and the unversioned paths still work as a deprecated alias.
+
 - Phase 1: `GET /api/health`, `GET /api/public/barangays`, `GET /api/public/categories`.
 - Laravel migration: the same three endpoints with the same envelope, plus `GET /api/auth/me` (Sanctum) and `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
 - Phase 3: `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/staff/overview`.
@@ -467,3 +504,4 @@ Relying on the personnel status alone is not enough. `RoutingConfigurationServic
   - staff, administrators and authorized personnel only: `GET /api/staff/event-requests`, `GET /api/staff/event-requests/{eventRequest}`, `POST /api/staff/event-requests/{eventRequest}/decision`, `POST /api/staff/event-requests/{eventRequest}/notes`, `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`;
   - new `409` responses: a decision based on an outdated view, a disallowed status transition, an update outside For Revision, and a busy duplicate lock.
 - In total, `routes/api.php` defines 47 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
+- CP-03: the same 47 endpoints under `/api/v1`, and under the deprecated `/api` alias with `Deprecation` and `Link` headers. CP-01: `GET /api/v1/health` answers `503` with the standard failure envelope when the database is unreachable.

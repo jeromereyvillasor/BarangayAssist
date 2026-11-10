@@ -17,7 +17,13 @@ This document describes the controls **implemented and tested** in the current c
 - **Signed-out requests:** every protected route answers with a JSON `401` and never redirects.
 
 ## CSRF and request integrity
-- **CSRF:** every state-changing request needs the `X-XSRF-TOKEN` header from `GET /sanctum/csrf-cookie`; without it the answer is `419`. This covers public submissions, tracking, and staff decisions.
+- **CSRF, requests from the web app:** a `Referer` or `Origin` in `SANCTUM_STATEFUL_DOMAINS` gets a Sanctum session.
+  - Every state-changing request then needs the `X-XSRF-TOKEN` header from `GET /sanctum/csrf-cookie`; without it the answer is `419` (checked on a real server by the isolated HTTP scripts).
+  - This covers sign-in, public submissions and tracking made from the web app, and all staff actions.
+- **Requests from other clients** (no web-app origin) get no session and no CSRF check:
+  - sign-in is refused with `400`, and the API issues no access tokens, so staff endpoints cannot be used;
+  - the public submission and tracking endpoints accept these requests, with the same validation, duplicate rules, tracking lockouts, and rate limits.
+  - This is how Sanctum works and is intended: CSRF protection stops other websites from using a signed-in browser's cookies, and these requests carry none.
 - **Allowed fields only:** models accept only listed fields, so requesters cannot set a status, owner, or reference number (tested).
 - **Search input:** values are passed to the database as bound parameters, and `%`/`_` are escaped. SQL-like input is treated as text (tested).
 

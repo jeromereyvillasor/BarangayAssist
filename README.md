@@ -49,18 +49,19 @@ Final_BarangayAssist/
 │   ├── app/
 │   │   ├── Console/Commands/    create-admin, create-staff, classify-pending
 │   │   ├── Http/Controllers/Api/ Public, Staff, Admin controllers
-│   │   ├── Http/Middleware/     role and active-account checks
+│   │   ├── Http/Middleware/     role and active-account checks, deprecated /api alias headers
 │   │   ├── Http/Requests/       form request validation
 │   │   ├── Http/Resources/      API response shapes
 │   │   ├── Jobs/                ClassifyConcern (queued AI analysis)
 │   │   ├── Models/              Eloquent models for every table
 │   │   ├── Policies/            record-level permissions
 │   │   ├── Services/            business logic (Ai, Concerns, EventRequests, …)
-│   │   └── Support/             BaselineMigration, PhoneNumber
+│   │   └── Support/             ApiVersion (/api/v1 prefix), BaselineMigration, PhoneNumber
 │   ├── config/barangayassist.php project settings (uploads, rate limits, AI, event requests)
+│   ├── database/factories/      test-only model factories (users, offices, personnel, concerns, event requests)
 │   ├── database/migrations/     the database schema (source of truth)
 │   ├── database/seeders/        roles, barangays, categories (idempotent)
-│   ├── routes/api.php
+│   ├── routes/api.php           every API route, served under /api/v1 (and the deprecated /api alias)
 │   └── tests/                   Feature (automated), Http (isolated scripts), Manual (verification scripts)
 ├── frontend/                    React + TypeScript + Vite application
 ├── docs/                        architecture, API, database, ERD, roles, workflows, security, testing
@@ -72,7 +73,7 @@ Final_BarangayAssist/
 
 - Laragon with MySQL 8 and PHP 8.4 (the `pdo_mysql`, `mbstring`, `openssl`, `intl`, `fileinfo`, `gd`, and `zip` extensions enabled)
 - Composer 2
-- Node.js 20 or later with npm
+- Node.js **20.19 or later, or 22.12 or later**, with npm. Vite 8, its React plugin, and oxlint require it; older Node 20 releases cannot run or build the frontend. Check with `node -v`.
 
 ## Setup
 
@@ -88,7 +89,7 @@ If `barangayassist_db` does not exist yet, create it in phpMyAdmin (`http://loca
 mysql -u root -e "CREATE DATABASE barangayassist_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 ```
 
-### 3. Configure and install the backend
+### 3. Install the backend and frontend
 
 ```bash
 cd backend
@@ -97,7 +98,21 @@ cp .env.example .env
 php artisan key:generate
 ```
 
+Or run `composer setup` in `backend/`, which does the same safely:
+- it installs the Composer dependencies;
+- it creates `.env` only if it does not exist;
+- it generates `APP_KEY` only if `.env` has none, so an existing key (and every signed-in session) is never replaced.
+
+It never touches the database and does not install the frontend.
+
 Check the `DB_*` values in `backend/.env` against your MySQL settings.
+
+Install the frontend dependencies once (and again after `package.json` changes):
+
+```bash
+cd frontend
+npm install
+```
 
 ### 4. Run migrations and seeders
 
@@ -138,9 +153,10 @@ php artisan serve
 
 # Terminal 2: React app on http://localhost:5173
 cd frontend
-npm install
 npm run dev
 ```
+
+`composer dev` (in `backend/`) is a shortcut for Terminal 1 that also starts the queue worker described below (`php artisan serve` plus `php artisan queue:listen`). It does not start the frontend.
 
 **AI analysis queue (optional).** Each public concern submission queues an AI analysis job in the `jobs` table. To process them, run a worker in a third terminal:
 
@@ -187,13 +203,13 @@ See [docs/DATABASE_DOCUMENTATION.md](docs/DATABASE_DOCUMENTATION.md).
 
 ```bash
 cd backend
-php artisan test          # 338 tests (2026-11-06)
+php artisan test          # or: composer test (clears the cached configuration first)
 vendor/bin/pint --test    # code style
 ```
 
-Tests run against an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`. `tests/TestCase.php` enforces this: a test aborts if the connection is anything else. Every test also gets private disks in a temporary folder that is deleted afterwards, and test logging goes to the `null` channel, so nothing is written to `backend/storage`. Outgoing HTTP requests are blocked (`Http::preventStrayRequests()`), and queued jobs use the database queue on the same in-memory database.
+Tests run on an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`; `tests/TestCase.php` enforces this.
 
-Isolated real-HTTP checks (Git Bash). Each starts a throwaway server with its own SQLite database, uploads folder, cache, and sessions in a temp directory, and fails if `backend/storage` changes:
+Isolated real-HTTP checks (Git Bash), each on a throwaway server with its own temporary database and files:
 
 ```bash
 bash backend/tests/Http/isolated-concern-flow.sh         # citizen concerns
@@ -213,7 +229,7 @@ npm run lint      # oxlint
 npm run build
 ```
 
-Results and coverage: [docs/TESTING.md](docs/TESTING.md).
+How the tests are isolated, what they cover, and the latest verified results: [docs/TESTING.md](docs/TESTING.md).
 
 ## Environment variables (`backend/.env`)
 
@@ -236,6 +252,25 @@ Results and coverage: [docs/TESTING.md](docs/TESTING.md).
 | `EVENT_MIN_LEAD_DAYS`, `EVENT_MAX_ADVANCE_DAYS`, `EVENT_MAX_ATTENDEES` | Event request date and attendee limits (3, 365, 100,000). **Interim values pending LGU confirmation.** |
 
 `backend/.env` is git-ignored and must never be committed. `backend/.env.example` lists every key with non-secret defaults. `backend/.htaccess` blocks Laragon's Apache from serving any file in the Laravel project.
+
+**Frontend: `VITE_API_TARGET`.** The Vite dev server forwards `/api` and `/sanctum` to `http://127.0.0.1:8000` by default (`frontend/vite.config.ts`). To point it at another backend, such as the isolated test stacks or a backend on another port, set `VITE_API_TARGET` in the shell that starts Vite:
+
+```bash
+VITE_API_TARGET=http://127.0.0.1:8001 npm run dev
+```
+
+It must be a shell variable: `vite.config.ts` reads `process.env`, so a value in a `frontend/.env` file has no effect.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `npm install` warns `EBADENGINE`, or `npm run dev` / `npm run build` fails | Node.js is too old. Install Node 20.19+ or 22.12+ (`node -v`). |
+| The app shows "Something went wrong. Please try again." on every action, and the Vite terminal logs `http proxy error` | Vite cannot reach Laravel, so its proxy answers `502`. Either Laravel is not running (start `php artisan serve`; the servers do not restart after a reboot), or port 8000 was busy and `php artisan serve` moved to the next free port (8001, 8002, …) while Vite still forwards to 8000. In that case free port 8000 and restart Laravel, or start Vite with `VITE_API_TARGET` set to the port Laravel shows. |
+| `http://127.0.0.1:8000/api/v1/health` answers `503` "The database is unavailable." | MySQL is not running or `DB_*` in `backend/.env` is wrong. Start MySQL in Laragon and check the settings. |
+| Staff sign-in fails with "Sign-in is only available from the BarangayAssist web application." | The page was not opened from an address in `SANCTUM_STATEFUL_DOMAINS` (default `localhost:5173,127.0.0.1:5173`). Open `http://localhost:5173`. If Vite started on another port because 5173 was busy (for example 5174), stop the other program and restart Vite, or add that address to `SANCTUM_STATEFUL_DOMAINS`. |
+| "Your session has expired. Refresh the page and try again." | The CSRF token expired (`419`). The app retries once automatically; refresh the page if the message stays. |
+| A change in `backend/.env` has no effect | The configuration was cached (`php artisan config:cache`). Run `php artisan config:clear` in `backend/`, then restart `php artisan serve`. |
 
 ## Documentation
 

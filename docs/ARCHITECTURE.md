@@ -34,7 +34,7 @@ The research document describes a "PHP and MySQL" application. The project owner
 |---|---|
 | `Http/Controllers/Api` | `Public/` (concern and event request submission and tracking), `Staff/` (concerns, AI review, event requests, overview), `Admin/` (configuration), plus authentication and health |
 | `Http/Requests` | Form requests, grouped as `Concerns`, `EventRequests`, `Staff`, `Admin`, `Auth` |
-| `Http/Middleware` | `EnsureAccountIsActive`, `EnsureUserHasRole` |
+| `Http/Middleware` | `EnsureAccountIsActive`, `EnsureUserHasRole`, and `DeprecatedApiAlias` (global: adds the `Deprecation` and `Link` headers to responses under the deprecated `/api` alias) |
 | `Http/Resources` | Public and staff resources. Public resources never contain contact details, staff names, internal remarks, or AI data. |
 | `Policies` | Record-level permissions (concerns, event requests, configuration records) |
 | `Services` | `AuthService`, `AttachmentStorageService`, `ReferenceNumberService`, `RoutingConfigurationService`, `SessionTerminationService`, `StaffOverviewService` |
@@ -43,7 +43,11 @@ The research document describes a "PHP and MySQL" application. The project owner
 | `Services/Ai` | The AI classifier interface and its two implementations (see below) |
 | `Jobs` | `ClassifyConcern` (queued AI analysis) |
 | `Console/Commands` | `barangayassist:create-admin`, `barangayassist:create-staff`, `barangayassist:classify-pending` |
-| `Support` | `PhoneNumber` (Philippine mobile number normalization), `Database/BaselineMigration` |
+| `Support` | `ApiVersion` (the `/api/v1` prefix, the legacy alias, and its deprecation date), `PhoneNumber` (Philippine mobile number normalization), `Database/BaselineMigration` |
+
+Outside `app`:
+- **`backend/routes/api.php`:** every API route, without a version prefix; `bootstrap/app.php` serves it under `/api/v1` and the deprecated `/api` alias.
+- **`backend/database/factories`:** test-only model factories. Production code never uses them.
 
 **Configuration:**
 - Project settings (upload limits, rate limits, the AI section and the event request section) are in `backend/config/barangayassist.php`.
