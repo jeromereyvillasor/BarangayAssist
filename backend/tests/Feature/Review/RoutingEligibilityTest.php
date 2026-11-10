@@ -140,7 +140,7 @@ class RoutingEligibilityTest extends AdminTestCase
         $this->rule($this->infrastructure, $office, null, $this->personnelIn($office, Role::ADMINISTRATOR));
         $this->actingAsAdmin();
 
-        $this->getJson('/api/admin/routing-destinations')
+        $this->getJson('/api/v1/admin/routing-destinations')
             ->assertOk()
             ->assertJsonPath('data.0.default_personnel.usable', false)
             ->assertJsonPath('data.0.usable', true);

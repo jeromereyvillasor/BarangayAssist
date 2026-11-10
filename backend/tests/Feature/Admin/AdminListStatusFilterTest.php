@@ -9,11 +9,11 @@ use App\Models\User;
 class AdminListStatusFilterTest extends AdminTestCase
 {
     private const ACTIVE_INACTIVE_LISTS = [
-        '/api/admin/offices',
-        '/api/admin/personnel',
-        '/api/admin/routing-destinations',
-        '/api/admin/categories',
-        '/api/admin/barangays',
+        '/api/v1/admin/offices',
+        '/api/v1/admin/personnel',
+        '/api/v1/admin/routing-destinations',
+        '/api/v1/admin/categories',
+        '/api/v1/admin/barangays',
     ];
 
     public function test_lists_without_a_locked_status_reject_it(): void
@@ -33,7 +33,7 @@ class AdminListStatusFilterTest extends AdminTestCase
         $this->actingAsAdmin();
         User::factory()->role(Role::ASSIGNED_PERSONNEL)->create(['account_status' => 'locked']);
 
-        $this->getJson('/api/admin/users?status=locked')->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson('/api/admin/users?status=deleted')->assertStatus(422)->assertJsonValidationErrors(['status']);
+        $this->getJson('/api/v1/admin/users?status=locked')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/admin/users?status=deleted')->assertStatus(422)->assertJsonValidationErrors(['status']);
     }
 }

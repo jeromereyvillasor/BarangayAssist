@@ -62,15 +62,15 @@ class StaffConcernAccessTest extends TestCase
 
     private function attachmentUrl(Concern $concern, Attachment $attachment): string
     {
-        return "/api/staff/concerns/{$concern->concern_id}/attachments/{$attachment->attachment_id}";
+        return "/api/v1/staff/concerns/{$concern->concern_id}/attachments/{$attachment->attachment_id}";
     }
 
     public function test_signed_out_requests_are_rejected(): void
     {
         $attachment = Attachment::sole();
 
-        $this->getJson('/api/staff/concerns')->assertUnauthorized();
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")->assertUnauthorized();
+        $this->getJson('/api/v1/staff/concerns')->assertUnauthorized();
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")->assertUnauthorized();
         $this->getJson($this->attachmentUrl($this->concern, $attachment))->assertUnauthorized();
     }
 
@@ -78,8 +78,8 @@ class StaffConcernAccessTest extends TestCase
     {
         $this->actingAsRole(Role::RESIDENT);
 
-        $this->getJson('/api/staff/concerns')->assertForbidden();
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")->assertForbidden();
+        $this->getJson('/api/v1/staff/concerns')->assertForbidden();
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")->assertForbidden();
     }
 
     public function test_reviewers_list_all_concerns_without_contact_details(): void
@@ -87,7 +87,7 @@ class StaffConcernAccessTest extends TestCase
         foreach ([Role::ADMINISTRATOR, Role::AUTHORIZED_PERSONNEL] as $role) {
             $this->actingAsRole($role);
 
-            $response = $this->getJson('/api/staff/concerns')
+            $response = $this->getJson('/api/v1/staff/concerns')
                 ->assertOk()
                 ->assertJsonPath('success', true)
                 ->assertJsonCount(2, 'data')
@@ -105,20 +105,20 @@ class StaffConcernAccessTest extends TestCase
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
 
         $labasan = Barangay::where('barangay_name', 'Labasan')->value('barangay_id');
-        $this->getJson("/api/staff/concerns?barangay_id={$labasan}")
+        $this->getJson("/api/v1/staff/concerns?barangay_id={$labasan}")
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.barangay', 'Labasan');
 
-        $this->getJson('/api/staff/concerns?status=submitted')->assertOk()->assertJsonCount(2, 'data');
-        $this->getJson('/api/staff/concerns?status=resolved')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/staff/concerns?status=submitted')->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/staff/concerns?status=resolved')->assertOk()->assertJsonCount(0, 'data');
 
         $code = strtolower(substr($this->concern->reference_no, -8));
-        $this->getJson("/api/staff/concerns?search={$code}")
+        $this->getJson("/api/v1/staff/concerns?search={$code}")
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.reference_no', $this->concern->reference_no);
 
-        $this->getJson('/api/staff/concerns?per_page=5&page=2')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.current_page', 2);
+        $this->getJson('/api/v1/staff/concerns?per_page=5&page=2')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.current_page', 2);
 
-        $this->getJson('/api/staff/concerns?status=closed')->assertStatus(422)->assertJsonValidationErrors(['status']);
-        $this->getJson('/api/staff/concerns?from=2026-12-01&to=2026-01-01')->assertStatus(422)->assertJsonValidationErrors(['to']);
+        $this->getJson('/api/v1/staff/concerns?status=closed')->assertStatus(422)->assertJsonValidationErrors(['status']);
+        $this->getJson('/api/v1/staff/concerns?from=2026-12-01&to=2026-01-01')->assertStatus(422)->assertJsonValidationErrors(['to']);
     }
 
     public function test_detail_includes_contact_details_attachments_and_history(): void
@@ -126,7 +126,7 @@ class StaffConcernAccessTest extends TestCase
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
         $attachment = Attachment::sole();
 
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")
             ->assertOk()
             ->assertJsonPath('data.reference_no', $this->concern->reference_no)
             ->assertJsonPath('data.submitter.name', 'Maria Santos')
@@ -142,7 +142,7 @@ class StaffConcernAccessTest extends TestCase
     {
         $this->actingAsRole(Role::ADMINISTRATOR);
 
-        $this->getJson('/api/staff/concerns/999999')
+        $this->getJson('/api/v1/staff/concerns/999999')
             ->assertNotFound()
             ->assertExactJson(['success' => false, 'message' => 'The requested resource was not found.']);
     }
@@ -151,15 +151,15 @@ class StaffConcernAccessTest extends TestCase
     {
         $worker = $this->actingAsRole(Role::ASSIGNED_PERSONNEL);
 
-        $this->getJson('/api/staff/concerns')->assertOk()->assertJsonCount(0, 'data');
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")->assertForbidden();
+        $this->getJson('/api/v1/staff/concerns')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")->assertForbidden();
 
         $this->assignTo($worker, $this->concern);
 
-        $this->getJson('/api/staff/concerns')->assertOk()->assertJsonCount(1, 'data')
+        $this->getJson('/api/v1/staff/concerns')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.concern_id', $this->concern->concern_id);
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")->assertOk();
-        $this->getJson("/api/staff/concerns/{$this->otherConcern->concern_id}")->assertForbidden();
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")->assertOk();
+        $this->getJson("/api/v1/staff/concerns/{$this->otherConcern->concern_id}")->assertForbidden();
     }
 
     public function test_permitted_staff_can_view_the_photo_with_safe_headers(): void

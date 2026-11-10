@@ -33,7 +33,7 @@ class LoginTest extends TestCase
 
     private function login(string $email, string $password = self::PASSWORD)
     {
-        return $this->postJson('/api/auth/login', ['email' => $email, 'password' => $password]);
+        return $this->postJson('/api/v1/auth/login', ['email' => $email, 'password' => $password]);
     }
 
     public function test_staff_can_sign_in_with_valid_credentials(): void
@@ -51,7 +51,7 @@ class LoginTest extends TestCase
         $this->assertNotNull($user->fresh()->last_login_at);
         $this->assertDatabaseHas('login_attempts', ['email' => $user->email, 'succeeded' => true]);
 
-        $this->getJson('/api/auth/me')->assertOk()->assertJsonPath('data.user_id', $user->user_id);
+        $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.user_id', $user->user_id);
     }
 
     public function test_wrong_password_is_rejected_and_recorded(): void
@@ -79,7 +79,7 @@ class LoginTest extends TestCase
 
     public function test_missing_fields_fail_validation(): void
     {
-        $this->postJson('/api/auth/login', [])
+        $this->postJson('/api/v1/auth/login', [])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['email', 'password']);
     }
@@ -129,18 +129,18 @@ class LoginTest extends TestCase
         $user = $this->staff();
         $this->login($user->email)->assertOk();
 
-        $this->postJson('/api/auth/logout')->assertOk()->assertJsonPath('data.signed_out', true);
+        $this->postJson('/api/v1/auth/logout')->assertOk()->assertJsonPath('data.signed_out', true);
 
         $this->assertGuest('web');
 
         // A real follow-up request starts with fresh guards; the test app reuses them.
         $this->app['auth']->forgetGuards();
-        $this->getJson('/api/auth/me')->assertUnauthorized();
+        $this->getJson('/api/v1/auth/me')->assertUnauthorized();
     }
 
     public function test_logout_requires_authentication(): void
     {
-        $this->postJson('/api/auth/logout')->assertUnauthorized();
+        $this->postJson('/api/v1/auth/logout')->assertUnauthorized();
     }
 
     public function test_sign_in_requires_a_frontend_session(): void

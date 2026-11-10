@@ -37,7 +37,7 @@ trait ConcernTestHelpers
             $data['photo'] = $photo;
         }
 
-        return $this->post('/api/public/concerns', $data, ['Accept' => 'application/json']);
+        return $this->post('/api/v1/public/concerns', $data, ['Accept' => 'application/json']);
     }
 
     protected function photo(string $name = 'streetlight.jpg', int $width = 800, int $height = 600): UploadedFile

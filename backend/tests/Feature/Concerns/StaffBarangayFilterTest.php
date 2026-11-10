@@ -33,7 +33,7 @@ class StaffBarangayFilterTest extends TestCase
         $this->tawas->update(['status' => 'inactive']);
         Sanctum::actingAs(User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create());
 
-        $barangays = collect($this->getJson('/api/staff/barangays')->assertOk()->assertJsonCount(36, 'data')->json('data'))->keyBy('barangay_name');
+        $barangays = collect($this->getJson('/api/v1/staff/barangays')->assertOk()->assertJsonCount(36, 'data')->json('data'))->keyBy('barangay_name');
 
         $this->assertSame('inactive', $barangays['Tawas']['status']);
         $this->assertSame('active', $barangays['Poblacion']['status']);
@@ -41,10 +41,10 @@ class StaffBarangayFilterTest extends TestCase
 
     public function test_staff_barangay_list_requires_a_staff_role(): void
     {
-        $this->getJson('/api/staff/barangays')->assertUnauthorized();
+        $this->getJson('/api/v1/staff/barangays')->assertUnauthorized();
 
         Sanctum::actingAs(User::factory()->role(Role::RESIDENT)->create());
-        $this->getJson('/api/staff/barangays')->assertForbidden();
+        $this->getJson('/api/v1/staff/barangays')->assertForbidden();
     }
 
     public function test_existing_concerns_from_a_deactivated_barangay_remain_listed_and_filterable(): void
@@ -54,9 +54,9 @@ class StaffBarangayFilterTest extends TestCase
         $this->tawas->update(['status' => 'inactive']);
 
         Sanctum::actingAs(User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create());
-        $this->getJson("/api/staff/concerns?barangay_id={$this->tawas->barangay_id}")
+        $this->getJson("/api/v1/staff/concerns?barangay_id={$this->tawas->barangay_id}")
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.barangay', 'Tawas');
-        $this->getJson("/api/staff/concerns/{$concern->concern_id}")->assertOk()->assertJsonPath('data.barangay.barangay_name', 'Tawas');
+        $this->getJson("/api/v1/staff/concerns/{$concern->concern_id}")->assertOk()->assertJsonPath('data.barangay.barangay_name', 'Tawas');
 
         // The historical record itself is unchanged.
         $this->assertSame($this->tawas->barangay_id, $concern->fresh()->barangay_id);
@@ -66,7 +66,7 @@ class StaffBarangayFilterTest extends TestCase
     {
         $this->tawas->update(['status' => 'inactive']);
 
-        $public = collect($this->getJson('/api/public/barangays')->assertOk()->json('data'))->pluck('barangay_name');
+        $public = collect($this->getJson('/api/v1/public/barangays')->assertOk()->json('data'))->pluck('barangay_name');
         $this->assertNotContains('Tawas', $public);
 
         $this->submitConcern(['barangay_id' => $this->tawas->barangay_id])->assertStatus(422)->assertJsonValidationErrors(['barangay_id']);

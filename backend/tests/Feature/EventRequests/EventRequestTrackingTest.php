@@ -84,7 +84,7 @@ class EventRequestTrackingTest extends AdminTestCase
         foreach ([$wrongNumber, $unknown, $malformed, $concernFormat] as $response) {
             $response->assertJsonPath('message', EventRequestTrackingService::NOT_FOUND_MESSAGE);
         }
-        $this->postJson('/api/public/event-requests/track', [])->assertUnprocessable()->assertJsonValidationErrors(['reference_no', 'contact_number']);
+        $this->postJson('/api/v1/public/event-requests/track', [])->assertUnprocessable()->assertJsonValidationErrors(['reference_no', 'contact_number']);
     }
 
     public function test_repeated_failures_for_one_reference_are_locked_out(): void

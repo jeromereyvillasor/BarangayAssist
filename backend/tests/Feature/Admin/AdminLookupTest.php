@@ -8,14 +8,14 @@ class AdminLookupTest extends AdminTestCase
 {
     public function test_only_administrators_can_load_configuration_lookups(): void
     {
-        $this->assertOnlyAdministratorsMay('GET', '/api/admin/lookups');
+        $this->assertOnlyAdministratorsMay('GET', '/api/v1/admin/lookups');
     }
 
     public function test_lookups_list_roles_with_only_staff_roles_assignable(): void
     {
         $this->actingAsAdmin();
 
-        $roles = collect($this->getJson('/api/admin/lookups')->assertOk()->json('data.roles'))->keyBy('role_key');
+        $roles = collect($this->getJson('/api/v1/admin/lookups')->assertOk()->json('data.roles'))->keyBy('role_key');
 
         $this->assertTrue($roles[Role::AUTHORIZED_PERSONNEL]['assignable']);
         $this->assertTrue($roles[Role::ASSIGNED_PERSONNEL]['assignable']);
@@ -27,7 +27,7 @@ class AdminLookupTest extends AdminTestCase
     {
         $this->actingAsAdmin();
 
-        $response = $this->getJson('/api/admin/lookups')
+        $response = $this->getJson('/api/v1/admin/lookups')
             ->assertOk()
             ->assertJsonCount(36, 'data.barangays')
             ->assertJsonCount(5, 'data.categories')

@@ -5,7 +5,7 @@ import type { AuthUser, RoleKey } from '../types/auth'
 
 /**
  * unknown:       the session has not been checked yet
- * authenticated: GET /api/auth/me returned a user
+ * authenticated: GET /api/v1/auth/me returned a user
  * guest:         not signed in
  * error:         the session could not be checked (e.g. server unreachable)
  */

@@ -154,7 +154,7 @@ No external AI provider is connected yet, so the worker records each analysis as
 
 Open `http://localhost:5173`. The Vite dev server forwards `/api/*` and `/sanctum/*` to `http://127.0.0.1:8000`, so the browser talks to one address and Sanctum's session cookies work.
 
-To check the API directly, open `http://127.0.0.1:8000/api/health`. The expected response is `{"success":true,"data":{"api":"ok","database":"connected",...}}`.
+To check the API directly, open `http://127.0.0.1:8000/api/v1/health`. All API endpoints are under `/api/v1`; the older `/api/...` URLs still work as a deprecated alias (see `docs/API_DOCUMENTATION.md`). The expected response is `{"success":true,"data":{"api":"ok","database":"connected",...}}`.
 
 | URL | Purpose |
 |---|---|

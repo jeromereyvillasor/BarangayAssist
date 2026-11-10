@@ -31,7 +31,7 @@ class ApiContractFixtureController extends Controller
 
     public function paginated(): JsonResponse
     {
-        $page = new LengthAwarePaginator([['id' => 1], ['id' => 2]], 3, 2, 1, ['path' => url('/api/__contract/paginated')]);
+        $page = new LengthAwarePaginator([['id' => 1], ['id' => 2]], 3, 2, 1, ['path' => url('/api/v1/__contract/paginated')]);
 
         return $this->ok(JsonResource::collection($page));
     }

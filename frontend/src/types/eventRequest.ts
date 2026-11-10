@@ -11,7 +11,7 @@ export type EventRequestDecision =
   | 'resubmitted'
   | 'internal_note'
 
-/** Reviewer actions accepted by POST /api/staff/event-requests/{id}/decision. */
+/** Reviewer actions accepted by POST /api/v1/staff/event-requests/{id}/decision. */
 export type EventRequestAction = 'start_review' | 'request_information' | 'request_revision' | 'approve' | 'reject'
 
 /** Event details shared by the submission and update forms. */
@@ -28,7 +28,7 @@ export interface EventRequestDetailsInput {
   contact_email: string
 }
 
-/** POST /api/public/event-requests (multipart). */
+/** POST /api/v1/public/event-requests (multipart). */
 export interface EventRequestSubmission extends EventRequestDetailsInput {
   barangay_id: number
   organizer_name: string
@@ -36,7 +36,7 @@ export interface EventRequestSubmission extends EventRequestDetailsInput {
   documents: File[]
 }
 
-/** POST /api/public/event-requests/resubmit (multipart). A blank contact email keeps the stored one. */
+/** POST /api/v1/public/event-requests/resubmit (multipart). A blank contact email keeps the stored one. */
 export interface EventRequestResubmission extends EventRequestDetailsInput {
   reference_no: string
   contact_number: string
@@ -44,14 +44,14 @@ export interface EventRequestResubmission extends EventRequestDetailsInput {
   documents: File[]
 }
 
-/** Response of POST /api/public/event-requests: only what the requester needs to track it. */
+/** Response of POST /api/v1/public/event-requests: only what the requester needs to track it. */
 export interface EventRequestReceipt {
   reference_no: string
   status: EventRequestStatus
   submitted_at: string
 }
 
-/** The requester's view (POST /api/public/event-requests/track): no contact details, reviewer names, or internal notes. */
+/** The requester's view (POST /api/v1/public/event-requests/track): no contact details, reviewer names, or internal notes. */
 export interface PublicEventRequest {
   reference_no: string
   status: EventRequestStatus
@@ -74,7 +74,7 @@ export interface PublicEventRequest {
   timeline: Array<{ decision: EventRequestDecision; status: EventRequestStatus; remarks: string | null; updated_at: string }>
 }
 
-/** One row of GET /api/staff/event-requests. */
+/** One row of GET /api/v1/staff/event-requests. */
 export interface StaffEventRequestListItem {
   event_request_id: number
   reference_no: string
@@ -90,7 +90,7 @@ export interface StaffEventRequestListItem {
   submitted_at: string
 }
 
-/** GET /api/staff/event-requests/{id}, for Administrators and Authorized Personnel. */
+/** GET /api/v1/staff/event-requests/{id}, for Administrators and Authorized Personnel. */
 export interface StaffEventRequestDetail {
   event_request_id: number
   reference_no: string

@@ -12,7 +12,7 @@ The system has been run only in local development (Laragon on Windows); **no pro
 | Layer | Technology | Responsibility |
 |---|---|---|
 | Presentation | React 19, TypeScript, Vite, Tailwind CSS v4 (`frontend/`) | Public pages (landing, concern and event request submission and tracking), the staff workspace, and administrative configuration |
-| Application | Laravel 13 on PHP 8.4 (`backend/`) | REST API under `/api`: authentication, role permissions, validation, the concern and event request workflows, AI-assisted classification, and file handling |
+| Application | Laravel 13 on PHP 8.4 (`backend/`) | REST API under `/api/v1` (with `/api` as a deprecated alias): authentication, role permissions, validation, the concern and event request workflows, AI-assisted classification, and file handling |
 | Data | MySQL 8.4 (`barangayassist_db`), private file storage | 25 tables (including Laravel's framework tables) and uploaded files on a private disk |
 
 The research document describes a "PHP and MySQL" application. The project owner chose Laravel as the PHP framework on 2026-11-03; see `DEVELOPMENT_NOTES.md`.
@@ -20,12 +20,13 @@ The research document describes a "PHP and MySQL" application. The project owner
 ## How a request flows
 
 1. **The browser talks only to the Vite dev server** (`http://localhost:5173`). Vite forwards `/api/*` and `/sanctum/*` to Laravel (`http://127.0.0.1:8000`), so the browser stays on one address and cookie authentication works without CORS.
-2. **Sanctum SPA authentication.** Staff sessions use cookies: the frontend calls `GET /sanctum/csrf-cookie`, then `POST /api/auth/login`. The session is stored in the `sessions` table. Every state-changing request carries the `X-XSRF-TOKEN` header; without it, Laravel answers `419`.
+2. **Sanctum SPA authentication.** Staff sessions use cookies: the frontend calls `GET /sanctum/csrf-cookie`, then `POST /api/v1/auth/login`. The session is stored in the `sessions` table. Every state-changing request carries the `X-XSRF-TOKEN` header; without it, Laravel answers `419`.
 3. **Middleware.** Signed-in routes pass through `auth:sanctum`, then `active` (`EnsureAccountIsActive`, which refuses inactive or locked accounts), then `role:<keys>` (`EnsureUserHasRole`).
 4. **Form requests** validate input, and for staff actions also check permission in `authorize()`, before any business logic runs.
 5. **Policies** (`app/Policies`) decide record-level access, for example `ConcernPolicy` and `EventRequestPolicy`.
 6. **Services** (`app/Services`) hold the business logic and run their writes in database transactions, using row locks where two people could act at the same moment.
-7. **API resources** (`app/Http/Resources`) shape every response. Successful responses use `{ "success": true, "data": … }`. Every error is rendered in `bootstrap/app.php` as `{ "success": false, "message": …, "errors"?: … }` with the right status code.
+7. **Versioning.** `routes/api.php` is served under `/api/v1`, the official prefix, and under the deprecated `/api` alias, which adds `Deprecation` and `Link` headers (`App\Http\Middleware\DeprecatedApiAlias`). There is one set of routes and controllers; see "Versioning" in `API_DOCUMENTATION.md`.
+8. **API resources** (`app/Http/Resources`) shape every response. Successful responses use `{ "success": true, "data": … }`. Every error is rendered in `bootstrap/app.php` as `{ "success": false, "message": …, "errors"?: … }` with the right status code.
 
 ## Backend structure (`backend/app`)
 

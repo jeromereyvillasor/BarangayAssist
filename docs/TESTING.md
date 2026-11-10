@@ -19,11 +19,18 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-10): 399 tests, 4,027 assertions, all passing. Pint passes.**
+**Latest result (2026-11-11): 413 tests, 4,669 assertions, all passing. Pint passes.**
+
+Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` covers the deprecated `/api` alias:
+- route parity (47 routes under each prefix, with the same methods, actions, and middleware);
+- the `Deprecation` and `Link` headers on legacy success and error responses, and their absence under `/api/v1`;
+- Sanctum sign-in through v1, shared rate limits, attachment URLs and downloads, and the JSON `404` for unknown versions.
+
+`ProtectedRouteResponseTest` checks the JSON `401` on every protected route under both prefixes.
 
 | Area | Folder | Tests | Assertions |
 |---|---|---|---|
-| Authentication, authorization, public API, API response contract, overview, isolation, commands | `tests/Feature/*.php` | 65 | 740 |
+| Authentication, authorization, public API, API response contract, API versioning, overview, isolation, commands | `tests/Feature/*.php` | 79 | 1,382 |
 | Administrative configuration (Phase 5) | `tests/Feature/Admin` | 60 | 594 |
 | AI components: sanitizer, response checks, provider binding | `tests/Feature/Ai` | 31 | 84 |
 | Citizen concerns: submission, tracking, staff access (Phase 4) | `tests/Feature/Concerns` | 57 | 369 |
@@ -86,7 +93,7 @@ Latest result (2026-11-10): TypeScript passes, oxlint exits 0, and the build suc
 
 ## 3. Isolated HTTP scripts (`backend/tests/Http`)
 
-Each script starts a throwaway Laravel server on a scratch SQLite database with temporary uploads, cache, and sessions. It exercises the API over real HTTP with cookies and CSRF, and fails if `backend/storage` changes.
+Each script starts a throwaway Laravel server on a scratch SQLite database with temporary uploads, cache, and sessions. It exercises the API over real HTTP at `/api/v1`, with cookies and CSRF, and fails if `backend/storage` changes. These scripts are where the CSRF check (`419` without the token) is proven on a real server, because Laravel skips CSRF verification while PHPUnit runs.
 
 ```bash
 bash backend/tests/Http/isolated-concern-flow.sh        # port 8010

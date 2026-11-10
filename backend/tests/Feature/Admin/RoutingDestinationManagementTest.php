@@ -45,11 +45,11 @@ class RoutingDestinationManagementTest extends AdminTestCase
     {
         $rule = RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->municipal->office_id]);
 
-        $this->assertOnlyAdministratorsMay('GET', '/api/admin/routing-destinations');
-        $this->assertOnlyAdministratorsMay('GET', '/api/admin/routing-destinations/coverage');
-        $this->assertOnlyAdministratorsMay('GET', "/api/admin/routing-destinations/preview?category_id={$this->category}");
-        $this->assertOnlyAdministratorsMay('POST', '/api/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id, 'barangay_id' => $this->poblacion]);
-        $this->assertOnlyAdministratorsMay('PATCH', "/api/admin/routing-destinations/{$rule->routing_id}", ['status' => 'inactive']);
+        $this->assertOnlyAdministratorsMay('GET', '/api/v1/admin/routing-destinations');
+        $this->assertOnlyAdministratorsMay('GET', '/api/v1/admin/routing-destinations/coverage');
+        $this->assertOnlyAdministratorsMay('GET', "/api/v1/admin/routing-destinations/preview?category_id={$this->category}");
+        $this->assertOnlyAdministratorsMay('POST', '/api/v1/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id, 'barangay_id' => $this->poblacion]);
+        $this->assertOnlyAdministratorsMay('PATCH', "/api/v1/admin/routing-destinations/{$rule->routing_id}", ['status' => 'inactive']);
 
         $this->assertSame(1, RoutingDestination::count());
         $this->assertSame('active', $rule->fresh()->status);
@@ -60,7 +60,7 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $person = $this->personnelIn($this->municipal, ['full_name' => 'Test Default Worker']);
 
-        $this->postJson('/api/admin/routing-destinations', [
+        $this->postJson('/api/v1/admin/routing-destinations', [
             'category_id' => $this->category, 'office_id' => $this->municipal->office_id,
             'personnel_id' => $person->personnel_id, 'notes' => '  Test rule  ',
         ])->assertCreated()
@@ -71,7 +71,7 @@ class RoutingDestinationManagementTest extends AdminTestCase
             ->assertJsonPath('data.notes', 'Test rule')
             ->assertJsonPath('data.usable', true);
 
-        $this->postJson('/api/admin/routing-destinations', [
+        $this->postJson('/api/v1/admin/routing-destinations', [
             'category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id, 'barangay_id' => $this->poblacion,
         ])->assertCreated()->assertJsonPath('data.scope', 'barangay')->assertJsonPath('data.barangay.barangay_name', 'Poblacion');
 
@@ -84,18 +84,18 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $allBarangays = ['category_id' => $this->category, 'office_id' => $this->municipal->office_id];
         $forLabasan = [...$allBarangays, 'barangay_id' => $this->labasan];
 
-        $this->postJson('/api/admin/routing-destinations', $allBarangays)->assertCreated();
+        $this->postJson('/api/v1/admin/routing-destinations', $allBarangays)->assertCreated();
         // MySQL's unique index allows this (NULL barangay); validation must not.
-        $this->postJson('/api/admin/routing-destinations', $allBarangays)
+        $this->postJson('/api/v1/admin/routing-destinations', $allBarangays)
             ->assertStatus(422)->assertJsonPath('errors.office_id.0', 'This category is already routed to this office for every barangay.');
 
-        $this->postJson('/api/admin/routing-destinations', $forLabasan)->assertCreated();
-        $this->postJson('/api/admin/routing-destinations', $forLabasan)
+        $this->postJson('/api/v1/admin/routing-destinations', $forLabasan)->assertCreated();
+        $this->postJson('/api/v1/admin/routing-destinations', $forLabasan)
             ->assertStatus(422)->assertJsonPath('errors.office_id.0', 'This category is already routed to this office for the selected barangay.');
 
         // A category may still go to more than one office.
         $other = Office::create(['office_name' => 'Second Test Municipal Office']);
-        $this->postJson('/api/admin/routing-destinations', [...$allBarangays, 'office_id' => $other->office_id])->assertCreated();
+        $this->postJson('/api/v1/admin/routing-destinations', [...$allBarangays, 'office_id' => $other->office_id])->assertCreated();
 
         $this->assertSame(3, RoutingDestination::count());
     }
@@ -106,8 +106,8 @@ class RoutingDestinationManagementTest extends AdminTestCase
         RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->municipal->office_id]);
         $second = RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->municipal->office_id, 'barangay_id' => $this->labasan]);
 
-        $this->patchJson("/api/admin/routing-destinations/{$second->routing_id}", ['barangay_id' => null])->assertStatus(422);
-        $this->patchJson("/api/admin/routing-destinations/{$second->routing_id}", ['notes' => 'Still fine'])->assertOk();
+        $this->patchJson("/api/v1/admin/routing-destinations/{$second->routing_id}", ['barangay_id' => null])->assertStatus(422);
+        $this->patchJson("/api/v1/admin/routing-destinations/{$second->routing_id}", ['notes' => 'Still fine'])->assertOk();
     }
 
     public function test_a_barangay_office_only_receives_its_own_barangays_concerns(): void
@@ -115,9 +115,9 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $message = 'A barangay office can only receive concerns from its own barangay. Select that barangay, or choose a municipal office.';
 
-        $this->postJson('/api/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id])
+        $this->postJson('/api/v1/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id])
             ->assertStatus(422)->assertJsonPath('errors.barangay_id.0', $message);
-        $this->postJson('/api/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id, 'barangay_id' => $this->labasan])
+        $this->postJson('/api/v1/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id, 'barangay_id' => $this->labasan])
             ->assertStatus(422)->assertJsonPath('errors.barangay_id.0', $message);
     }
 
@@ -130,10 +130,10 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $lockedAccount = $this->personnelIn($this->municipal, ['account_status' => 'locked']);
 
         $base = ['category_id' => $this->category, 'office_id' => $this->municipal->office_id];
-        $this->postJson('/api/admin/routing-destinations', [...$base, 'personnel_id' => $elsewhere->personnel_id])
+        $this->postJson('/api/v1/admin/routing-destinations', [...$base, 'personnel_id' => $elsewhere->personnel_id])
             ->assertStatus(422)->assertJsonPath('errors.personnel_id.0', 'The default personnel must belong to the selected office.');
         foreach ([$inactiveRecord, $lockedAccount] as $person) {
-            $this->postJson('/api/admin/routing-destinations', [...$base, 'personnel_id' => $person->personnel_id])
+            $this->postJson('/api/v1/admin/routing-destinations', [...$base, 'personnel_id' => $person->personnel_id])
                 ->assertStatus(422)->assertJsonPath('errors.personnel_id.0', 'The selected personnel record or account is inactive.');
         }
 
@@ -147,13 +147,13 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $inactiveOffice = Office::create(['office_name' => 'Test Closed Office', 'status' => 'inactive']);
         Barangay::whereKey($this->labasan)->update(['status' => 'inactive']);
 
-        $this->postJson('/api/admin/routing-destinations', ['category_id' => $inactiveCategory->category_id, 'office_id' => $this->municipal->office_id])
+        $this->postJson('/api/v1/admin/routing-destinations', ['category_id' => $inactiveCategory->category_id, 'office_id' => $this->municipal->office_id])
             ->assertStatus(422)->assertJsonValidationErrors(['category_id']);
-        $this->postJson('/api/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $inactiveOffice->office_id])
+        $this->postJson('/api/v1/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $inactiveOffice->office_id])
             ->assertStatus(422)->assertJsonValidationErrors(['office_id']);
-        $this->postJson('/api/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->municipal->office_id, 'barangay_id' => $this->labasan])
+        $this->postJson('/api/v1/admin/routing-destinations', ['category_id' => $this->category, 'office_id' => $this->municipal->office_id, 'barangay_id' => $this->labasan])
             ->assertStatus(422)->assertJsonValidationErrors(['barangay_id']);
-        $this->postJson('/api/admin/routing-destinations', [])->assertStatus(422)->assertJsonValidationErrors(['category_id', 'office_id']);
+        $this->postJson('/api/v1/admin/routing-destinations', [])->assertStatus(422)->assertJsonValidationErrors(['category_id', 'office_id']);
     }
 
     public function test_a_rule_whose_office_was_deactivated_can_still_be_deactivated(): void
@@ -162,8 +162,8 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $rule = RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->municipal->office_id]);
         $this->municipal->update(['status' => 'inactive']);
 
-        $this->getJson('/api/admin/routing-destinations')->assertOk()->assertJsonPath('data.0.usable', false);
-        $this->patchJson("/api/admin/routing-destinations/{$rule->routing_id}", ['status' => 'inactive'])
+        $this->getJson('/api/v1/admin/routing-destinations')->assertOk()->assertJsonPath('data.0.usable', false);
+        $this->patchJson("/api/v1/admin/routing-destinations/{$rule->routing_id}", ['status' => 'inactive'])
             ->assertOk()->assertJsonPath('data.status', 'inactive');
     }
 
@@ -175,7 +175,7 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $sanitation = ConcernCategory::where('category_name', 'Sanitation')->value('category_id');
         RoutingDestination::create(['category_id' => $sanitation, 'office_id' => $this->municipal->office_id, 'status' => 'inactive']);
 
-        $coverage = collect($this->getJson('/api/admin/routing-destinations/coverage')->assertOk()->json('data'))->keyBy('category_name');
+        $coverage = collect($this->getJson('/api/v1/admin/routing-destinations/coverage')->assertOk()->json('data'))->keyBy('category_name');
 
         $this->assertTrue($coverage['Infrastructure']['covered']);
         $this->assertSame(1, $coverage['Infrastructure']['all_barangay_rules']);
@@ -194,7 +194,7 @@ class RoutingDestinationManagementTest extends AdminTestCase
         RoutingDestination::create(['category_id' => $this->category, 'office_id' => $closed->office_id]);
         $closed->update(['status' => 'inactive']);
 
-        $this->getJson("/api/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->poblacion}")
+        $this->getJson("/api/v1/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->poblacion}")
             ->assertOk()
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.office.office_name', 'Test Barangay Office')
@@ -204,15 +204,15 @@ class RoutingDestinationManagementTest extends AdminTestCase
             ->assertJsonPath('data.1.scope', 'all_barangays');
 
         // Another barangay only gets the every-barangay rule.
-        $this->getJson("/api/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->labasan}")
+        $this->getJson("/api/v1/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->labasan}")
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.office.office_name', 'Test Municipal Office');
 
         // A default person who becomes inactive is no longer offered.
         $person->update(['status' => 'inactive']);
-        $this->getJson("/api/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->poblacion}")
+        $this->getJson("/api/v1/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->poblacion}")
             ->assertOk()->assertJsonPath('data.0.default_personnel', null);
 
-        $this->getJson('/api/admin/routing-destinations/preview')->assertStatus(422)->assertJsonValidationErrors(['category_id']);
+        $this->getJson('/api/v1/admin/routing-destinations/preview')->assertStatus(422)->assertJsonValidationErrors(['category_id']);
     }
 
     public function test_rules_scoped_to_an_inactive_barangay_are_not_usable_anywhere(): void
@@ -223,23 +223,23 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $labasanRule = RoutingDestination::create(['category_id' => $this->category, 'office_id' => $labasanOffice->office_id, 'barangay_id' => $this->labasan]);
 
         // While Labasan is active, its barangay rule is used and listed first.
-        $this->getJson("/api/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->labasan}")
+        $this->getJson("/api/v1/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->labasan}")
             ->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.0.office.office_name', 'Test Labasan Office');
 
         Barangay::whereKey($this->labasan)->update(['status' => 'inactive']);
 
         // Preview: only the municipality-wide rule remains.
-        $this->getJson("/api/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->labasan}")
+        $this->getJson("/api/v1/admin/routing-destinations/preview?category_id={$this->category}&barangay_id={$this->labasan}")
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.office.office_name', 'Test Municipal Office');
 
         // Coverage: the barangay rule no longer counts; the municipality-wide one still does.
-        $coverage = collect($this->getJson('/api/admin/routing-destinations/coverage')->json('data'))->keyBy('category_id');
+        $coverage = collect($this->getJson('/api/v1/admin/routing-destinations/coverage')->json('data'))->keyBy('category_id');
         $this->assertSame(0, $coverage[$this->category]['barangay_specific_rules']);
         $this->assertSame(1, $coverage[$this->category]['all_barangay_rules']);
         $this->assertTrue($coverage[$this->category]['covered']);
 
         // Usable flag in the rule list.
-        $rules = collect($this->getJson('/api/admin/routing-destinations')->json('data'))->keyBy('routing_id');
+        $rules = collect($this->getJson('/api/v1/admin/routing-destinations')->json('data'))->keyBy('routing_id');
         $this->assertFalse($rules[$labasanRule->routing_id]['usable']);
         $this->assertSame('inactive', $rules[$labasanRule->routing_id]['barangay']['status']);
         $this->assertTrue($rules[$municipalRule->routing_id]['usable']);
@@ -255,7 +255,7 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $rule = RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id, 'barangay_id' => $this->poblacion]);
         Barangay::whereKey($this->labasan)->update(['status' => 'inactive']); // an unrelated barangay
 
-        $this->getJson('/api/admin/routing-destinations')->assertOk()
+        $this->getJson('/api/v1/admin/routing-destinations')->assertOk()
             ->assertJsonPath('data.0.routing_id', $rule->routing_id)
             ->assertJsonPath('data.0.usable', true)
             ->assertJsonPath('data.0.barangay.status', 'active');
@@ -277,11 +277,11 @@ class RoutingDestinationManagementTest extends AdminTestCase
         RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->municipal->office_id]);
         RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->barangayOffice->office_id, 'barangay_id' => $this->poblacion]);
 
-        $this->getJson('/api/admin/routing-destinations')->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.scope', 'all_barangays');
-        $this->getJson('/api/admin/routing-destinations?barangay=all')->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson("/api/admin/routing-destinations?barangay={$this->poblacion}")->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson("/api/admin/routing-destinations?office_id={$this->municipal->office_id}")->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson('/api/admin/routing-destinations?barangay=elsewhere')->assertStatus(422);
+        $this->getJson('/api/v1/admin/routing-destinations')->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.scope', 'all_barangays');
+        $this->getJson('/api/v1/admin/routing-destinations?barangay=all')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("/api/v1/admin/routing-destinations?barangay={$this->poblacion}")->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("/api/v1/admin/routing-destinations?office_id={$this->municipal->office_id}")->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/admin/routing-destinations?barangay=elsewhere')->assertStatus(422);
     }
 
     public function test_rules_cannot_be_deleted(): void
@@ -289,7 +289,7 @@ class RoutingDestinationManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $rule = RoutingDestination::create(['category_id' => $this->category, 'office_id' => $this->municipal->office_id]);
 
-        $this->deleteJson("/api/admin/routing-destinations/{$rule->routing_id}")->assertStatus(405);
+        $this->deleteJson("/api/v1/admin/routing-destinations/{$rule->routing_id}")->assertStatus(405);
         $this->assertSame(1, RoutingDestination::count());
     }
 }

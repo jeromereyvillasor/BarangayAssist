@@ -2,7 +2,32 @@
 
 **Backend:** Laravel 13, served by `php artisan serve` at `http://127.0.0.1:8000`.
 
-**Frontend access:** in development the React app calls `http://localhost:5173/api/...`, and Vite proxies those calls to the backend. Routes are defined in `backend/routes/api.php`. Run `php artisan route:list --path=api` to list them.
+**Frontend access:** in development the React app calls `http://localhost:5173/api/v1/...`, and Vite proxies those calls to the backend. Routes are defined in `backend/routes/api.php`. Run `php artisan route:list --path=api` to list them.
+
+## Versioning
+
+**`/api/v1` is the official prefix.** Every endpoint below is documented under it, and the React app uses it (`baseURL` in `frontend/src/services/api/client.ts`).
+
+- **One set of routes:** `backend/routes/api.php` holds the route definitions without a version. `bootstrap/app.php` serves them under `/api/v1`, and again under the deprecated `/api` alias. The prefix constants live in `App\Support\ApiVersion`.
+- **Not versioned:** `GET /sanctum/csrf-cookie` (Sanctum's own route) and `GET /up` (Laravel's health page).
+- **Same contract under both prefixes:** controllers, middleware (Sanctum sessions, CSRF, roles), policies, validation, the response envelope, and rate limits are identical. Rate limits are counted once per client, whichever prefix it uses.
+
+**The deprecated `/api` alias.** The unversioned URLs used before versioning (for example `/api/staff/concerns`) still work, temporarily. Every response under them, including errors and unknown paths, carries:
+
+```
+Deprecation: @1794240000
+Link: </api/v1/staff/concerns>; rel="successor-version"
+```
+
+- **`Deprecation`** follows RFC 9745: a date written as `@` followed by Unix seconds. `@1794240000` is **2026-11-10 00:00:00 Asia/Manila (+08:00)**, the date the project owner approved deprecating the `/api` alias. It is defined once, in `App\Support\ApiVersion::LEGACY_DEPRECATED_AT`. The date marks when the alias was deprecated; it is not a removal date.
+- **`Link`** gives the matching `/api/v1` path, without the query string.
+- Responses under `/api/v1` never carry these headers.
+
+**No removal date has been set. A Sunset header will announce one when it is approved.** Until then the alias keeps working. Clients should use `/api/v1` now.
+
+**Unknown versions** (for example `/api/v2/...`) return the standard JSON `404`.
+
+**When a new version is needed.** A breaking change, such as removing or renaming a field or endpoint, or changing a field's meaning or type, would be added as `/api/v2` with its own route file for only the endpoints that change, and new controllers or resources for those alone. Adding optional fields or new endpoints is not a breaking change and stays in v1.
 
 ## Authentication
 
@@ -54,12 +79,12 @@ Every `/api` endpoint returns JSON, with two exceptions: the attachment download
 |---|---|
 | 200 | Success |
 | 201 | Created (a new record, concern, event request, or internal note) |
-| 202 | Accepted: the AI analysis was queued (`POST /api/staff/concerns/{concern}/ai-analysis`) |
+| 202 | Accepted: the AI analysis was queued (`POST /api/v1/staff/concerns/{concern}/ai-analysis`) |
 | 204 | No content (`GET /sanctum/csrf-cookie` only) |
 | 400 | Bad request, for example a sign-in from an origin that is not the BarangayAssist web app |
 | 401 | Authentication required. Always JSON, for every `Accept` header (including a browser tab or an `<img>` tag); the API never redirects to a login page. |
 | 403 | Not permitted, or the account is inactive |
-| 404 | Resource or endpoint not found |
+| 404 | Resource or endpoint not found (including unknown API versions) |
 | 405 | Method not allowed for this endpoint |
 | 409 | Conflict: the record changed since it was opened, the action is not allowed in its current status, or an identical event request is being submitted at the same moment |
 | 413 | The request body is larger than PHP's `post_max_size` |
@@ -73,7 +98,7 @@ Every `/api` endpoint returns JSON, with two exceptions: the attachment download
 
 ### System
 
-#### `GET /api/health`
+#### `GET /api/v1/health`
 Authentication: none. Reports whether the API and database are reachable. The response contains no configuration details.
 
 ```json
@@ -91,14 +116,14 @@ Laravel's built-in liveness check (HTML). It is not part of the JSON API.
 
 ### Public reference data
 
-#### `GET /api/public/barangays`
+#### `GET /api/v1/public/barangays`
 Authentication: none. Returns active barangays sorted by name.
 
 ```json
 { "data": [ { "barangay_id": 1, "barangay_name": "Anilao" } ], "success": true }
 ```
 
-#### `GET /api/public/categories`
+#### `GET /api/v1/public/categories`
 Authentication: none. Returns active concern categories sorted by name.
 
 ```json
@@ -109,7 +134,7 @@ Authentication: none. Returns active concern categories sorted by name.
 
 No account is needed. Both endpoints require the CSRF cookie (`GET /sanctum/csrf-cookie`) and the `X-XSRF-TOKEN` header.
 
-#### `POST /api/public/concerns`
+#### `POST /api/v1/public/concerns`
 Submits a concern as `multipart/form-data` (research FR 1–3, Fig. 3.6). Rate limit: 5 per IP per 10 minutes (`CONCERN_SUBMIT_MAX`, `CONCERN_SUBMIT_DECAY_MINUTES`).
 
 | Field | Rules |
@@ -138,7 +163,7 @@ Submits a concern as `multipart/form-data` (research FR 1–3, Fig. 3.6). Rate l
 
 Errors: `422` (field errors), `419` (CSRF), `429` (rate limit, with `Retry-After`).
 
-#### `POST /api/public/concerns/track`
+#### `POST /api/v1/public/concerns/track`
 JSON body: `{ "reference_no": "...", "contact_number": "..." }`. The reference number is case-insensitive and spaces are ignored; the mobile number is normalized as above.
 
 Rate limits:
@@ -179,10 +204,10 @@ No account is needed. `POST` endpoints need the CSRF cookie and header (`GET /sa
 
 Values marked **[Interim]** are placeholders pending LGU confirmation, configurable in `config/barangayassist.php` through `EVENT_*` environment variables.
 
-#### `GET /api/public/event-types`
+#### `GET /api/v1/public/event-types`
 The event types for the form, as a list of strings. **[Interim]** The current list: Community assembly or meeting, Sports or recreational activity, Cultural, religious, or festival activity, Clean-up or environmental activity, Health, education, or outreach activity, Fundraising or livelihood activity, Other.
 
-#### `POST /api/public/event-requests`
+#### `POST /api/v1/public/event-requests`
 Multipart form data. Rate limit: **5 per 10 minutes per IP** (`429`).
 
 | Field | Rule |
@@ -213,7 +238,7 @@ Multipart form data. Rate limit: **5 per 10 minutes per IP** (`429`).
 { "success": true, "data": { "reference_no": "BA-E-2026-7K4MQ9XD", "status": "submitted", "submitted_at": "2026-11-06T09:00:00+08:00" } }
 ```
 
-#### `POST /api/public/event-requests/track`
+#### `POST /api/v1/public/event-requests/track`
 Body: `{ "reference_no", "contact_number" }`. The reference is matched regardless of case and spaces.
 
 **Rate limits:**
@@ -233,7 +258,7 @@ An unknown reference and a wrong mobile number return the same `404`: "No event 
 
 **Never included:** organizer contact details, reviewer names, internal notes, internal IDs, file paths.
 
-#### `POST /api/public/event-requests/resubmit`
+#### `POST /api/v1/public/event-requests/resubmit`
 The requester's update while the request is **For Revision**. Multipart form data. Rate limit: 5 per 10 minutes per IP, plus the per-reference failure lockout above.
 
 | Field | Rule |
@@ -261,10 +286,10 @@ All staff concern endpoints require a Sanctum session, an active account, and a 
 
 Classification review and the initial assignment are described under "Staff: AI-assisted classification review (Phase 6)". Later status changes belong to Phase 8.
 
-#### `GET /api/staff/barangays`
-Every barangay, **including inactive ones**, with `barangay_id`, `barangay_name`, and `status`, for filtering existing concerns. Requires a Sanctum session and a staff role. The public form keeps using the active-only `GET /api/public/barangays`.
+#### `GET /api/v1/staff/barangays`
+Every barangay, **including inactive ones**, with `barangay_id`, `barangay_name`, and `status`, for filtering existing concerns. Requires a Sanctum session and a staff role. The public form keeps using the active-only `GET /api/v1/public/barangays`.
 
-#### `GET /api/staff/concerns`
+#### `GET /api/v1/staff/concerns`
 Paginated list, newest first. Contact details are not included.
 
 **Query parameters:**
@@ -288,7 +313,7 @@ Each item has `concern_id`, `reference_no`, `status`, `barangay`, `location`, `d
 
 Errors: `401`, `403`, `422` (invalid filter).
 
-#### `GET /api/staff/concerns/{concern}`
+#### `GET /api/v1/staff/concerns/{concern}`
 Full record for users who pass `ConcernPolicy::view`. Includes:
 - `submitter { name, contact_number, contact_email }`
 - `attachments[]` with a download `url`; the storage path is never exposed
@@ -307,7 +332,7 @@ Full record for users who pass `ConcernPolicy::view`. Includes:
 
 Errors: `401`, `403`, `404` ("The requested resource was not found.").
 
-#### `GET /api/staff/concerns/{concern}/attachments/{attachment}`
+#### `GET /api/v1/staff/concerns/{concern}/attachments/{attachment}`
 Streams the private photo after the same policy check. The route uses scoped bindings: an attachment ID that belongs to another concern is a `404`.
 
 Response headers:
@@ -329,12 +354,12 @@ The AI only suggests a **category**, chosen from the active categories. The offi
 
 All three endpoints require a Sanctum session, an active account, and the `administrator` or `authorized_personnel` role (`ConcernPolicy::review`). Assigned Personnel and residents get `403`; signed-out requests get the JSON `401`. `POST` needs the CSRF header.
 
-#### `GET /api/staff/concerns/{concern}/routing-options?category_id=`
+#### `GET /api/v1/staff/concerns/{concern}/routing-options?category_id=`
 The configured destinations for this concern's barangay and the given **active** category: barangay-specific rules first, then municipality-wide ones, one entry per office. Each has `routing_id`, `scope`, `office { office_id, office_name, barangay_name }`, `default_personnel_id` (only when assignable), and `personnel[]` (`personnel_id`, `full_name`, `position`).
 
 Personnel are listed only when the personnel record, its office, and its account are active, and the account role is `authorized_personnel` or `assigned_personnel`. An empty `destinations` list means no destination is configured; the category can still be confirmed. Errors: `422` (missing or inactive category).
 
-#### `POST /api/staff/concerns/{concern}/review`
+#### `POST /api/v1/staff/concerns/{concern}/review`
 Saves the reviewer's decision. Body:
 
 | Field | Rule |
@@ -353,14 +378,14 @@ Saves the reviewer's decision. Body:
 
 Returns the updated concern detail. Errors: `409` when the concern is already assigned (or past review), or when `ai_id` is not the latest suggestion ("The AI suggestion for this concern has changed. Reload the concern to see the latest suggestion."); `422` for validation, with field messages such as "This office is not a configured routing destination for this category and barangay." or "Only personnel with an Authorized Personnel or Assigned Personnel account can be assigned."
 
-#### `POST /api/staff/concerns/{concern}/ai-analysis`
+#### `POST /api/v1/staff/concerns/{concern}/ai-analysis`
 Queues another analysis. Returns `202` with `{ "queued": true }`. `409` when the AI service is not configured ("The AI service is not configured. Classify this concern manually."), the concern is classified, assigned, or past review, or it already has 3 analyses. Limited to 10 requests per minute per user (`429`).
 
 ### Staff: barangay event requests (Phase 7)
 
 All endpoints need a Sanctum session, an active account, and the **`administrator` or `authorized_personnel`** role. The route middleware and `EventRequestPolicy` enforce this. Assigned Personnel and residents get `403`; signed-out requests get the JSON `401`. `POST` needs the CSRF header.
 
-#### `GET /api/staff/event-requests`
+#### `GET /api/v1/staff/event-requests`
 Paginated list, newest submission first. Contact details are not included.
 
 | Parameter | Rule |
@@ -374,7 +399,7 @@ Paginated list, newest submission first. Contact details are not included.
 
 **Each item:** `event_request_id`, `reference_no`, `event_title`, `event_type`, `organizer_name`, `barangay`, `proposed_date`, `proposed_start_time`, `status`, `last_decision` (the latest public entry), `document_count`, `submitted_at`.
 
-#### `GET /api/staff/event-requests/{eventRequest}`
+#### `GET /api/v1/staff/event-requests/{eventRequest}`
 **Response fields:**
 - the full request, with `organizer { name, contact_number, contact_email }`;
 - `attachments[]` (with a download `url`);
@@ -382,13 +407,13 @@ Paginated list, newest submission first. Contact details are not included.
 - `latest_history_id`, `allowed_actions[]`, `can_add_note`;
 - `same_date[]`: other requests on the same proposed date. **For information only; it never decides a request.**
 
-#### `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`
+#### `GET /api/v1/staff/event-requests/{eventRequest}/attachments/{attachment}`
 Streams the document.
 - **Scope:** an attachment of another request gives `404`, and so does a missing file.
 - **How it is sent:** images inline, **PDFs always as `attachment`** (download).
 - **Headers:** `Content-Type`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: private, no-store`.
 
-#### `POST /api/staff/event-requests/{eventRequest}/decision`
+#### `POST /api/v1/staff/event-requests/{eventRequest}/decision`
 Body: `{ "action", "remarks", "expected_history_id" }`. `expected_history_id` is the `latest_history_id` the reviewer saw.
 
 | `action` | Allowed from | New status | `remarks` |
@@ -406,7 +431,7 @@ Body: `{ "action", "remarks", "expected_history_id" }`. `expected_history_id` is
 
 The decision runs in a transaction with the request row locked.
 
-#### `POST /api/staff/event-requests/{eventRequest}/notes`
+#### `POST /api/v1/staff/event-requests/{eventRequest}/notes`
 Body: `{ "note" }`, 3–2,000 characters. Adds an **internal note**: decision `internal_note`, `is_public` false, status unchanged.
 - Allowed in any status, including Approved and Rejected.
 - Never shown to the requester.
@@ -417,7 +442,7 @@ Body: `{ "note" }`, 3–2,000 characters. Adds an **internal note**: decision `i
 #### `GET /sanctum/csrf-cookie`
 Provided by Sanctum. Returns `204` and sets the CSRF and session cookies.
 
-#### `POST /api/auth/login`
+#### `POST /api/v1/auth/login`
 Authentication: none. Requires the CSRF cookie and the `X-XSRF-TOKEN` header.
 
 **Request body:**
@@ -428,7 +453,7 @@ Authentication: none. Requires the CSRF cookie and the `X-XSRF-TOKEN` header.
 
 The email is trimmed and lower-cased before it is checked.
 
-**Success:** `200`, with the same body as `GET /api/auth/me`. The session ID is regenerated, `users.last_login_at` is updated, and a successful row is written to `login_attempts`.
+**Success:** `200`, with the same body as `GET /api/v1/auth/me`. The session ID is regenerated, `users.last_login_at` is updated, and a successful row is written to `login_attempts`.
 
 | Status | When | Message |
 |---|---|---|
@@ -443,7 +468,7 @@ The email is trimmed and lower-cased before it is checked.
 
 Every attempt, successful or not, is recorded in `login_attempts` with the email, IP, and outcome.
 
-#### `POST /api/auth/logout`
+#### `POST /api/v1/auth/logout`
 Authentication: Sanctum session. Ends the session, invalidates it, and rotates the CSRF token.
 
 ```json
@@ -452,7 +477,7 @@ Authentication: Sanctum session. Ends the session, invalidates it, and rotates t
 
 Errors: `401` when not signed in.
 
-#### `GET /api/auth/me`
+#### `GET /api/v1/auth/me`
 Authentication: Sanctum session and an active account. Returns the signed-in user. The password hash is never included.
 
 ```json
@@ -473,7 +498,7 @@ Errors: `401` when not signed in; `403` ("This account is not active.") when the
 
 ### Staff workspace
 
-#### `GET /api/staff/overview`
+#### `GET /api/v1/staff/overview`
 Authentication: Sanctum session, an active account, and the `administrator`, `authorized_personnel`, or `assigned_personnel` role. Returns real counts, scoped by role:
 
 | Role | `scope` | `concerns` | `event_requests` | `configuration` |
@@ -510,10 +535,10 @@ Every endpoint below requires a Sanctum session, an active account, and the **`a
 - **`status` filter values per list:** `users` accepts `active`, `inactive`, or `locked`; every other list accepts only `active` or `inactive`. Any other value is a `422`.
 - **`categories` and `barangays`** return every matching record without pagination.
 
-#### `GET /api/admin/lookups`
+#### `GET /api/v1/admin/lookups`
 Options for the configuration forms: `roles` (with `assignable`, true only for `authorized_personnel` and `assigned_personnel`), `barangays`, `categories`, `offices`, `staff_accounts`, and `personnel`. Every record includes its status. The response never includes password data.
 
-#### Offices: `GET` / `POST /api/admin/offices`, `PATCH /api/admin/offices/{office}`
+#### Offices: `GET` / `POST /api/v1/admin/offices`, `PATCH /api/v1/admin/offices/{office}`
 
 | Field | Rules |
 |---|---|
@@ -525,7 +550,7 @@ Options for the configuration forms: `roles` (with `assignable`, true only for `
 - **List filter:** `barangay` (`municipal` or a barangay ID).
 - **Response:** includes `level` (`municipal` or `barangay`), `active_personnel_count`, and `active_routing_count`.
 
-#### Staff accounts: `GET` / `POST /api/admin/users`, `PATCH /api/admin/users/{user}`, `POST /api/admin/users/{user}/password`
+#### Staff accounts: `GET` / `POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/{user}`, `POST /api/v1/admin/users/{user}/password`
 
 - **Create:**
   - `full_name` (2–150 characters)
@@ -538,13 +563,13 @@ Options for the configuration forms: `roles` (with `assignable`, true only for `
 - **List:** filter by `role`. Each account includes `editable`, `is_current_user`, and its office links. The response never includes password data.
 - **Effect of deactivation:** changing an active account to `inactive` or `locked` **ends all of its sessions**. Its next request is a `401` (signed out), and signing in again is refused with `403` "This account is not active." Other edits (name, email, role, or setting the status it already has) keep existing sessions. Sessions are ended only with the `database` session driver, which is the configured default.
 
-#### Personnel: `GET` / `POST /api/admin/personnel`, `PATCH /api/admin/personnel/{personnel}`
+#### Personnel: `GET` / `POST /api/v1/admin/personnel`, `PATCH /api/v1/admin/personnel/{personnel}`
 
 - **Create:** `user_id` (an active staff account: administrator, authorized personnel, or assigned personnel), `office_id` (an active office), `position` (2–120 characters). There can be only one record per account and office.
 - **Update:** `position` and `status` only. `user_id` and `office_id` cannot change; to move someone, deactivate the record and create a new one. Reactivation requires an active account and office.
 - **List filter:** `office_id`.
 
-#### Routing destinations: `GET` / `POST /api/admin/routing-destinations`, `PATCH /api/admin/routing-destinations/{routingDestination}`
+#### Routing destinations: `GET` / `POST /api/v1/admin/routing-destinations`, `PATCH /api/v1/admin/routing-destinations/{routingDestination}`
 
 | Field | Rules |
 |---|---|
@@ -559,21 +584,21 @@ Options for the configuration forms: `roles` (with `assignable`, true only for `
 - **List filters:** `category_id`, `office_id`, `barangay` (`all` or a barangay ID).
 - **Response:** includes `scope`, `barangay.status`, `usable`, and `default_personnel.usable`. A rule is `usable` when the rule, its category, and its office are active and, for a barangay-scoped rule, its barangay is active. Municipality-wide rules have no barangay and are not affected by barangay status.
 
-#### `GET /api/admin/routing-destinations/coverage`
+#### `GET /api/v1/admin/routing-destinations/coverage`
 One row per category: `all_barangay_rules`, `barangay_specific_rules`, and `covered`. Only usable rules count, so a rule scoped to an inactive barangay is not counted.
 
-#### `GET /api/admin/routing-destinations/preview?category_id=&barangay_id=`
+#### `GET /api/v1/admin/routing-destinations/preview?category_id=&barangay_id=`
 A read-only list of the usable destinations for a concern with this category and barangay. Barangay-specific rules come first, then every-barangay rules. Without `barangay_id`, only municipality-wide rules are returned. Rules scoped to an inactive barangay are never returned. Each entry includes the default personnel when it is usable. Phase 6 will use the same logic.
 
-#### Concern categories: `GET` / `POST /api/admin/categories`, `PATCH /api/admin/categories/{category}`
+#### Concern categories: `GET` / `POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/{category}`
 - **Fields:** `category_name` (2–120 characters, unique regardless of case), `description` (up to 255), `status`.
 - **Response:** includes `active_routing_count` and `concern_count`.
 - **Deactivation:** removes the category from coverage and from future routing and classification choices.
 
-#### Barangays: `GET` / `POST /api/admin/barangays`, `PATCH /api/admin/barangays/{barangay}`
+#### Barangays: `GET` / `POST /api/v1/admin/barangays`, `PATCH /api/v1/admin/barangays/{barangay}`
 - **Fields:** `barangay_name` (2–120 characters, unique regardless of case), `status`.
 - **Response:** includes `office_count` and `concern_count`.
-- **Deactivation:** removes the barangay from `GET /api/public/barangays` and from new configuration links.
+- **Deactivation:** removes the barangay from `GET /api/v1/public/barangays` and from new configuration links.
 
 ## Planned (not yet implemented)
 

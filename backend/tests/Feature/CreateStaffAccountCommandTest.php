@@ -148,11 +148,11 @@ class CreateStaffAccountCommandTest extends TestCase
 
         config(['sanctum.stateful' => ['localhost:5173']]);
         $this->withHeader('Referer', 'http://localhost:5173/')
-            ->postJson('/api/auth/login', ['email' => 'reviewer@example.test', 'password' => self::PASSWORD])
+            ->postJson('/api/v1/auth/login', ['email' => 'reviewer@example.test', 'password' => self::PASSWORD])
             ->assertOk()
             ->assertJsonPath('data.role.role_key', Role::AUTHORIZED_PERSONNEL);
 
-        $this->getJson('/api/staff/concerns')->assertOk();
-        $this->getJson('/api/staff/overview')->assertOk()->assertJsonPath('data.configuration', null);
+        $this->getJson('/api/v1/staff/concerns')->assertOk();
+        $this->getJson('/api/v1/staff/overview')->assertOk()->assertJsonPath('data.configuration', null);
     }
 }

@@ -28,7 +28,7 @@ class ConcernTrackingTest extends TestCase
 
     private function track(string $reference, string $contact): TestResponse
     {
-        return $this->postJson('/api/public/concerns/track', ['reference_no' => $reference, 'contact_number' => $contact]);
+        return $this->postJson('/api/v1/public/concerns/track', ['reference_no' => $reference, 'contact_number' => $contact]);
     }
 
     public function test_matching_reference_and_mobile_number_shows_public_details(): void
@@ -110,7 +110,7 @@ class ConcernTrackingTest extends TestCase
 
     public function test_missing_fields_fail_validation(): void
     {
-        $this->postJson('/api/public/concerns/track', [])
+        $this->postJson('/api/v1/public/concerns/track', [])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['reference_no', 'contact_number']);
     }

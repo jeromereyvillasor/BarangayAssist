@@ -2,12 +2,13 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { ApiFailure, ApiSuccess, Paginated, PaginationMeta } from '../../types/api'
 
 /**
- * Shared Axios instance. Requests go to /api on the same origin (proxied to
- * the Laravel API in development) with cookies included. Axios sends Laravel's
- * XSRF-TOKEN cookie back as the X-XSRF-TOKEN header for Sanctum CSRF protection.
+ * Shared Axios instance. Requests go to the versioned API, /api/v1, on the same
+ * origin (proxied to the Laravel API in development) with cookies included.
+ * Axios sends Laravel's XSRF-TOKEN cookie back as the X-XSRF-TOKEN header for
+ * Sanctum CSRF protection. The CSRF cookie route itself is not versioned.
  */
 export const api = axios.create({
-  baseURL: '/api',
+  baseURL: '/api/v1',
   withCredentials: true,
   withXSRFToken: true,
   headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
