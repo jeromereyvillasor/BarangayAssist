@@ -18,39 +18,56 @@ Cookie authentication only works for requests from the configured frontend origi
 
 ## Response envelope
 
-Every endpoint returns JSON.
+Every `/api` endpoint returns JSON, with two exceptions: the attachment downloads (`…/attachments/{attachment}`) stream the file itself, and `GET /sanctum/csrf-cookie` returns `204` with no body.
 
-**Success:**
+**Success** (HTTP 2xx):
 
 ```json
 { "success": true, "data": { } }
 ```
 
-Paginated lists will also include `links` and `meta`.
+- `data` is an object for a single record and an array for a list.
+- Paginated lists also include `links` (`first`, `last`, `prev`, `next`) and `meta` (`current_page`, `last_page`, `per_page`, `total`, `from`, `to`, and Laravel's `path` and `links`).
 
-**Failure:**
+**Failure** (HTTP 4xx or 5xx):
 
 ```json
 { "success": false, "message": "Human-readable message", "errors": { "field": ["message"] } }
 ```
 
-`errors` is present only on validation failures (HTTP 422).
+- `errors` is present only on validation failures (HTTP 422).
+- `message` is safe to show to users. It never contains model class names, route paths, file paths, or exception details.
+- `429` responses carry a `Retry-After` header when the limit has a known reset time.
+
+**Rules that always hold:**
+- `success` matches the HTTP status: `true` only for 2xx, `false` for every 4xx and 5xx.
+- Successful responses are built only by `Controller::ok()`, which refuses any non-2xx status. Failures are thrown as exceptions and rendered in one place, `backend/bootstrap/app.php`.
+- `tests/Feature/ApiResponseContractTest.php` checks these rules.
+
+**How the frontend reads it:** the helpers in `frontend/src/services/api/client.ts` (`apiGet`, `apiGetPaginated`, `apiPost`, `apiPatch`) return `data` (and `meta` for paginated lists). `toApiError` turns a failure into an `ApiError` with `message`, the HTTP status, and the field `errors`. Pages never read the envelope directly.
+
+**Design note.** Some Laravel API guides use `{ "data", "message", "status" }`. BarangayAssist keeps `{ success, data }` / `{ success, message, errors }`: the HTTP status already carries the status code, field-level `errors` drive the form messages, and every frontend call depends on this shape.
 
 ## Status codes
 
 | Code | Meaning |
 |---|---|
-| 200 / 201 / 204 | Success / created / no content |
+| 200 | Success |
+| 201 | Created (a new record, concern, event request, or internal note) |
+| 202 | Accepted: the AI analysis was queued (`POST /api/staff/concerns/{concern}/ai-analysis`) |
+| 204 | No content (`GET /sanctum/csrf-cookie` only) |
+| 400 | Bad request, for example a sign-in from an origin that is not the BarangayAssist web app |
 | 401 | Authentication required. Always JSON, for every `Accept` header (including a browser tab or an `<img>` tag); the API never redirects to a login page. |
 | 403 | Not permitted, or the account is inactive |
 | 404 | Resource or endpoint not found |
 | 405 | Method not allowed for this endpoint |
-| 419 | CSRF token missing or expired |
 | 409 | Conflict: the record changed since it was opened, the action is not allowed in its current status, or an identical event request is being submitted at the same moment |
+| 413 | The request body is larger than PHP's `post_max_size` |
+| 419 | CSRF token missing or expired |
 | 422 | Validation failed |
 | 429 | Too many attempts (rate limited) |
-| 503 | Database unavailable (health check) |
-| 500 | Unexpected error. Details are logged in `storage/logs/laravel.log` only. |
+| 500 | Unexpected error. Details are written to `storage/logs/laravel.log`; they are added to the message only when `APP_ENV=local` and `APP_DEBUG=true`. |
+| 503 | The database is unavailable (health check), or the application is in maintenance mode |
 
 ## Endpoints
 
@@ -63,7 +80,11 @@ Authentication: none. Reports whether the API and database are reachable. The re
 { "success": true, "data": { "api": "ok", "database": "connected", "time": "2026-11-03T22:09:55+08:00" } }
 ```
 
-If the database cannot be reached, the endpoint returns HTTP 503 with `"database": "unavailable"`.
+If the database cannot be reached, the endpoint returns HTTP 503 with the standard failure envelope:
+
+```json
+{ "success": false, "message": "The database is unavailable." }
+```
 
 #### `GET /up`
 Laravel's built-in liveness check (HTML). It is not part of the JSON API.
