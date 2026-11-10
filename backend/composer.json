@@ -36,10 +36,8 @@
         "setup": [
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
-            "@php artisan key:generate",
-            "@php artisan migrate --force",
-            "npm install --ignore-scripts",
-            "npm run build"
+            "@php -r \"if (preg_match('/^APP_KEY=[\\x22\\x27]?[^\\s\\x22\\x27]/m', (string) file_get_contents('.env'))) { echo 'APP_KEY is already set; it was not changed.'.PHP_EOL; } elseif (preg_match('/^APP_KEY=(\\x22\\x22|\\x27\\x27)(?=\\s|\\z)/m', (string) file_get_contents('.env'))) { fwrite(STDERR, 'APP_KEY in .env is an empty quoted value. Change that line to APP_KEY= with nothing after the equals sign, then run composer setup again.'.PHP_EOL); exit(1); } else { passthru(escapeshellarg(PHP_BINARY).' artisan key:generate --ansi'); exit(preg_match('/^APP_KEY=[\\x22\\x27]?[^\\s\\x22\\x27]/m', (string) file_get_contents('.env')) ? 0 : 1); }\"",
+            "@php -r \"echo PHP_EOL.'Backend dependencies and .env are ready. No database was changed.'.PHP_EOL.'Next: check the DB_* values in .env, then run php artisan migrate and php artisan db:seed yourself, as described in README.md.'.PHP_EOL.'The frontend is installed separately: cd ../frontend, then npm install.'.PHP_EOL;\""
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",

@@ -39,7 +39,38 @@ BarangayAssist uses **Laravel Sanctum SPA (cookie) authentication**.
 
 Role keys: `administrator`, `authorized_personnel`, `assigned_personnel`, `resident`. Only the first three may use the staff sign-in.
 
-Cookie authentication only works for requests from the configured frontend origins (`SANCTUM_STATEFUL_DOMAINS`). A sign-in request from any other origin receives `400`.
+**Browser requests and other clients.** Sanctum treats a request as coming from the web app only when its `Referer` or `Origin` is an address in `SANCTUM_STATEFUL_DOMAINS`.
+- **Requests from the web app** get a session. Every state-changing request (`POST`, `PATCH`) then needs the CSRF cookie and the `X-XSRF-TOKEN` header; without it the answer is `419`. This applies to sign-in, the public forms and tracking, and all staff actions.
+- **Requests from any other client** get no session and no CSRF check:
+  - sign-in is refused with `400`, and the API issues no access tokens, so staff endpoints cannot be used;
+  - the public endpoints accept these requests and still apply the same validation, duplicate rules, tracking lockouts, and rate limits.
+- CSRF protection stops other websites from using a signed-in browser's cookies. A request without those cookies has no session for it to protect.
+
+### Calling the API directly
+
+Outside the React app (for example with `curl` in Git Bash), repeat what the browser does. The isolated HTTP scripts in `backend/tests/Http` use exactly this sequence.
+
+- **Same origin as the app.** Send a `Referer` (or `Origin`) from an address listed in `SANCTUM_STATEFUL_DOMAINS`. The simplest way is to call the API through the Vite dev server, as the browser does.
+- **One cookie jar per user.** It keeps the session and `XSRF-TOKEN` cookies.
+- **Fresh CSRF token for every state-changing request.** With the frontend `Referer`, every `POST` and `PATCH` needs the token. Read the `XSRF-TOKEN` cookie, URL-decode it, and send it as `X-XSRF-TOKEN`. Read it again before each request: sign-in rotates it.
+- **Ask for JSON.** Send `Accept: application/json`.
+
+```bash
+BASE=http://localhost:5173   # the Vite dev server, which forwards /api and /sanctum to Laravel
+JAR=cookies.txt
+xsrf() { php -r 'echo urldecode($argv[1]);' "$(grep XSRF-TOKEN "$JAR" | awk '{print $7}')"; }
+api() { curl -s -c "$JAR" -b "$JAR" -H 'Accept: application/json' -H "Referer: $BASE/" -H "X-XSRF-TOKEN: $(xsrf)" "$@"; }
+
+curl -s -c "$JAR" -b "$JAR" "$BASE/sanctum/csrf-cookie"    # 204; sets XSRF-TOKEN and the session cookie
+api -X POST -H 'Content-Type: application/json' \
+    -d '{"email":"you@example.gov.ph","password":"your password"}' "$BASE/api/v1/auth/login"
+api "$BASE/api/v1/auth/me"                                  # { "success": true, "data": { ... } }
+api -X POST "$BASE/api/v1/auth/logout"
+```
+
+Read-only public endpoints (`GET /api/v1/health`, `GET /api/v1/public/...`) need no cookies. In this sequence, with the frontend `Referer`, a state-changing request without the `X-XSRF-TOKEN` header gets `419`. Without a frontend `Referer`, sign-in gets `400`, and public submissions are processed without a CSRF check (see "Browser requests and other clients" above).
+
+Add `-i` to see the response headers, for example the `Deprecation` and `Link` headers on the legacy `/api/...` paths.
 
 ## Response envelope
 
@@ -132,7 +163,7 @@ Authentication: none. Returns active concern categories sorted by name.
 
 ### Public citizen concerns
 
-No account is needed. Both endpoints require the CSRF cookie (`GET /sanctum/csrf-cookie`) and the `X-XSRF-TOKEN` header.
+No account is needed. Requests from the web app need the CSRF cookie (`GET /sanctum/csrf-cookie`) and the `X-XSRF-TOKEN` header. Other clients get no CSRF check but the same validation and rate limits; see "Browser requests and other clients".
 
 #### `POST /api/v1/public/concerns`
 Submits a concern as `multipart/form-data` (research FR 1–3, Fig. 3.6). Rate limit: 5 per IP per 10 minutes (`CONCERN_SUBMIT_MAX`, `CONCERN_SUBMIT_DECAY_MINUTES`).
@@ -142,7 +173,7 @@ Submits a concern as `multipart/form-data` (research FR 1–3, Fig. 3.6). Rate l
 | `barangay_id` | required; an **active** barangay |
 | `submitter_name` | required, 2–150 characters |
 | `contact_number` | required; a Philippine mobile number (`0917 123 4567`, `+63 917…`, `639…`, `917…`), stored as `09XXXXXXXXX` |
-| `contact_email` | optional, valid email, lower-cased |
+| `contact_email` | optional; valid email, up to 190 characters, lower-cased |
 | `location` | required, 3–255 characters |
 | `description` | required, 15–5,000 characters |
 | `photo` | optional; one JPG, PNG, or WebP; at most `UPLOAD_MAX_KB` (5,120 KB); at most 6,000 × 6,000 px |
@@ -200,7 +231,7 @@ Rate limits:
 
 ### Public barangay event requests (Phase 7)
 
-No account is needed. `POST` endpoints need the CSRF cookie and header (`GET /sanctum/csrf-cookie` first). Event requests are **never processed by AI**.
+No account is needed. From the web app, `POST` endpoints need the CSRF cookie and header (`GET /sanctum/csrf-cookie` first). Other clients get no CSRF check but the same validation, duplicate rules, lockouts, and rate limits; see "Browser requests and other clients". Event requests are **never processed by AI**.
 
 Values marked **[Interim]** are placeholders pending LGU confirmation, configurable in `config/barangayassist.php` through `EVENT_*` environment variables.
 
@@ -300,7 +331,7 @@ Paginated list, newest first. Contact details are not included.
 | `awaiting_review` | boolean; `1` limits the list to `submitted` and `for_review` concerns |
 | `barangay_id` | an existing barangay |
 | `search` | part of a reference number |
-| `from`, `to` | `Y-m-d`; `to` must not be before `from` |
+| `from`, `to` | `Y-m-d`, the **submission** date (`submitted_at`, Asia/Manila); `to` must not be before `from`. The event request list names its date filters `date_from` / `date_to` and applies them to the proposed date. |
 | `per_page` | 5–50 (default 15) |
 | `page` | page number |
 

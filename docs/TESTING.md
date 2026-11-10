@@ -89,7 +89,7 @@ npx oxlint                              # lint
 npm run build                           # production build
 ```
 
-Latest result (2026-11-10): TypeScript passes, oxlint exits 0, and the build succeeds.
+Latest result (2026-11-11): TypeScript passes, oxlint exits 0, and the build succeeds.
 
 ## 3. Isolated HTTP scripts (`backend/tests/Http`)
 
@@ -102,7 +102,7 @@ bash backend/tests/Http/isolated-ai-review-flow.sh      # port 8013
 bash backend/tests/Http/isolated-event-request-flow.sh  # port 8017
 ```
 
-| Script | What it covers | Latest result |
+| Script | What it covers | Latest result (2026-11-11) |
 |---|---|---|
 | Concern flow | Submission, photo handling, tracking, staff access | 26 / 26 |
 | Configuration flow | Offices, accounts, personnel, routing, categories, barangays, sessions | 47 / 47 |
@@ -117,8 +117,8 @@ These are **run by hand** and are not part of the automated suite. They cover wh
 |---|---|
 | `mysql/run-migration-verify.sh`: the Phase 7 migration on MySQL 8.4.3 (temporary database `barangayassist_p7_verify`) | All checks pass: apply, 8-value enum, `is_public` definition, rows kept, rollback refused while internal notes exist, rollback restores the exact schema, re-runs after simulated partial failures, keys and indexes intact |
 | `mysql/run-concurrency.sh`: concurrency on MySQL 8.4.3 (temporary database `barangayassist_p7_concurrency`, REPEATABLE-READ, database cache store) | All checks pass (see below) |
-| `browser/phase6-review-stack.sh`: Phase 6 screens in headless Edge on an isolated stack | 21 / 21 |
-| `browser/phase7-event-request-stack.sh`: Phase 7 screens in headless Edge on an isolated stack | 39 / 39 |
+| `browser/phase6-review-stack.sh`: Phase 6 screens in headless Edge on an isolated stack | 21 / 21 (2026-11-11) |
+| `browser/phase7-event-request-stack.sh`: Phase 7 screens in headless Edge on an isolated stack | 39 / 39 (2026-11-11) |
 
 **Concurrency results:**
 - **Row lock:** a decision waited for a held row lock (about 1.8 s of a 2 s hold), then completed.
