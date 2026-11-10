@@ -2,13 +2,14 @@
 
 namespace App\Http\Requests\Staff;
 
+use App\Http\Requests\AcceptsSortParameter;
 use App\Models\EventRequest;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class ListEventRequestsRequest extends FormRequest
 {
-    use NormalizesBooleanQuery;
+    use AcceptsSortParameter, NormalizesBooleanQuery;
 
     public function authorize(): bool
     {
@@ -33,6 +34,18 @@ class ListEventRequestsRequest extends FormRequest
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:50'],
             'page' => ['nullable', 'integer', 'min:1'],
+            'sort' => $this->sortRules(),
+        ];
+    }
+
+    /** status sorts in workflow order (as declared), the same on MySQL and SQLite. */
+    protected function sortable(): array
+    {
+        return [
+            'submitted_at' => 'submitted_at',
+            'proposed_date' => 'proposed_date',
+            'status' => ['status', EventRequest::STATUSES],
+            'event_title' => 'event_title',
         ];
     }
 }

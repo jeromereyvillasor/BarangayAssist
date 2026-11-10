@@ -28,7 +28,7 @@ class LookupController extends Controller
             ]),
             'barangays' => Barangay::orderBy('barangay_name')->get(['barangay_id', 'barangay_name', 'status']),
             'categories' => ConcernCategory::orderBy('category_name')->get(['category_id', 'category_name', 'status']),
-            'offices' => Office::with('barangay:barangay_id,barangay_name')->orderBy('office_name')->get()
+            'offices' => Office::with('barangay:barangay_id,barangay_name')->orderBy('office_name')->orderBy('office_id')->get()
                 ->map(fn (Office $office) => [
                     'office_id' => $office->office_id,
                     'office_name' => $office->office_name,
@@ -40,6 +40,7 @@ class LookupController extends Controller
             'staff_accounts' => User::with('role')
                 ->whereHas('role', fn ($q) => $q->whereIn('role_key', Role::STAFF_ROLES))
                 ->orderBy('full_name')
+                ->orderBy('user_id')
                 ->get()
                 ->map(fn (User $user) => [
                     'user_id' => $user->user_id,

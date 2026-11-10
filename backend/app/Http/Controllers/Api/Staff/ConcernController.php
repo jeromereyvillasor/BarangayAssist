@@ -41,8 +41,8 @@ class ConcernController extends Controller
             // Inclusive submission-date range (date_from/date_to, or the older from/to).
             ->when($from, fn ($q) => $q->where('submitted_at', '>=', $from.' 00:00:00'))
             ->when($to, fn ($q) => $q->where('submitted_at', '<=', $to.' 23:59:59'))
-            ->orderByDesc('submitted_at')
-            ->orderByDesc('concern_id')
+            // ?sort= (allow-listed) or the default: newest submission first.
+            ->tap(fn ($q) => $request->applySort($q, 'concern_id', fn ($d) => $d->orderByDesc('submitted_at')->orderByDesc('concern_id')))
             ->paginate($filters['per_page'] ?? 15)
             ->withQueryString();
 

@@ -34,7 +34,8 @@ class StaffAccountController extends Controller
             ->when($request->validated('role'), fn ($q, $role) => $q->whereHas('role', fn ($r) => $r->where('role_key', $role)))
             ->when($request->validated('status'), fn ($q, $status) => $q->where('account_status', $status))
             ->when($request->searchPattern(), fn ($q, $pattern) => $q->where(fn ($w) => $w->where('full_name', 'like', $pattern)->orWhere('email', 'like', $pattern)))
-            ->orderBy('full_name')
+            // ?sort= (allow-listed) or the default: by name, then ID so equal names page stably.
+            ->tap(fn ($q) => $request->applySort($q, 'user_id', fn ($d) => $d->orderBy('full_name')->orderBy('user_id')))
             ->paginate($request->perPage())
             ->withQueryString();
 

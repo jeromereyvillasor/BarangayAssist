@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Staff;
 
+use App\Http\Requests\AcceptsSortParameter;
 use App\Models\Concern;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -9,7 +10,7 @@ use Illuminate\Validation\Validator;
 
 class ListConcernsRequest extends FormRequest
 {
-    use NormalizesBooleanQuery;
+    use AcceptsSortParameter, NormalizesBooleanQuery;
 
     /**
      * Submission-date filters: the preferred name, then the older name it replaces.
@@ -43,6 +44,17 @@ class ListConcernsRequest extends FormRequest
             'to' => ['nullable', 'date_format:Y-m-d'],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:50'],
             'page' => ['nullable', 'integer', 'min:1'],
+            'sort' => $this->sortRules(),
+        ];
+    }
+
+    /** status sorts in workflow order (as declared), the same on MySQL and SQLite. */
+    protected function sortable(): array
+    {
+        return [
+            'submitted_at' => 'submitted_at',
+            'status' => ['status', Concern::STATUSES],
+            'reference_no' => 'reference_no',
         ];
     }
 

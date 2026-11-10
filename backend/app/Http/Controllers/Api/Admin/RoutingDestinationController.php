@@ -44,9 +44,8 @@ class RoutingDestinationController extends Controller
             ->when($request->searchPattern(), fn ($q, $pattern) => $q->where(fn ($w) => $w
                 ->whereHas('category', fn ($c) => $c->where('category_name', 'like', $pattern))
                 ->orWhereHas('office', fn ($o) => $o->where('office_name', 'like', $pattern))))
-            ->orderBy('category_id')
-            ->orderByRaw('barangay_id IS NULL DESC')
-            ->orderBy('routing_id')
+            // ?sort= (allow-listed) or the default: category, all-barangay rules first, then ID.
+            ->tap(fn ($q) => $request->applySort($q, 'routing_id', fn ($d) => $d->orderBy('category_id')->orderByRaw('barangay_id IS NULL DESC')->orderBy('routing_id')))
             ->paginate($request->perPage())
             ->withQueryString();
 

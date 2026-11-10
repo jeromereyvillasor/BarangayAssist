@@ -32,7 +32,8 @@ class OfficeController extends Controller
             ->when($barangay === 'municipal', fn ($q) => $q->whereNull('barangay_id'))
             ->when(is_numeric($barangay), fn ($q) => $q->where('barangay_id', (int) $barangay))
             ->when($request->searchPattern(), fn ($q, $pattern) => $q->where('office_name', 'like', $pattern))
-            ->orderBy('office_name')
+            // ?sort= (allow-listed) or the default: by name, then ID so equal names page stably.
+            ->tap(fn ($q) => $request->applySort($q, 'office_id', fn ($d) => $d->orderBy('office_name')->orderBy('office_id')))
             ->paginate($request->perPage())
             ->withQueryString();
 
