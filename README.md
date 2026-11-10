@@ -23,7 +23,7 @@ Many details, such as the event types, date limits, and the wording shown to res
 | Staff authentication, roles, dashboard | Implemented (Phase 3) |
 | Administrative configuration: offices, staff accounts, personnel, routing destinations, categories, barangays | Implemented (Phase 5) |
 | AI-assisted concern classification, human review, initial assignment | Implemented (Phase 6). **No external AI provider is connected**, so concerns are classified by staff for now. |
-| Barangay event requests: submission (with documents), tracking, requester updates, staff review, decisions, internal notes | Implemented (Phase 7, awaiting the project owner's commit) |
+| Barangay event requests: submission (with documents), tracking, requester updates, staff review, decisions, internal notes | Implemented (Phase 7, commit `9c74b80`) |
 | Concern status updates after assignment (In Progress, Resolved), resolution notes, reassignment, reports | **Not implemented** (Phase 8) |
 | Email or SMS notifications | **Not implemented** |
 | ISO/IEC 25010 evaluation, user-acceptance testing | **Not done** |

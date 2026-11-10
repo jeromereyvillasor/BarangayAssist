@@ -12,7 +12,7 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 4 | Concern management (submission, reference numbers, tracking) | **Complete** (2026-11-04). Public submission with an optional photo, random reference numbers, tracking with mobile-number verification, and read-only staff list/detail/photo access. |
 | 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Complete** (2026-11-04, commit `087a6ad`). Administrator-only API and pages; no schema changes. |
 | 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Complete** (2026-11-05, commit `d37ade3`). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
-| 7 | Event request management | **Implemented, awaiting the project owner's commit** (2026-11-05 to 2026-11-06, checkpoints CP0–CP4 plus the CP4 corrective fix; documentation in CP5). Public submission with documents, tracking, requester updates, staff review and decisions, internal notes, and duplicate protection. One additive migration, applied to `barangayassist_db` on 2026-11-05. AI is not used. |
+| 7 | Event request management | **Complete** (2026-11-05 to 2026-11-06, commit `9c74b80`; checkpoints CP0–CP4 plus the CP4 corrective fix; documentation in CP5). Public submission with documents, tracking, requester updates, staff review and decisions, internal notes, and duplicate protection. One additive migration, applied to `barangayassist_db` on 2026-11-05. AI is not used. |
 | 8 | Status management and summary reports | Pending |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
@@ -43,7 +43,7 @@ The project owner made Laravel the official backend framework, replacing the ori
 
 **Scope** (research FRs 123–128: submit an event or activity request with its proposed date, time, and venue, and supporting documents when required; evaluation by authorized personnel; approve, reject, or request more information or revision; the requester tracks the status). Event requests are **independent of the concern workflow** and **never use AI**: every decision is made and recorded by a signed-in reviewer. The concern workflow was not changed.
 
-**Status:** implemented and verified, **not yet committed**. Nothing is staged.
+**Status:** implemented and verified, committed as `9c74b80`. The CP5 documentation and manual verification scripts were committed separately.
 
 ### Project-owner decisions (E1–E15, approved 2026-11-05)
 
