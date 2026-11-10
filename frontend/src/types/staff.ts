@@ -6,7 +6,7 @@ export interface StatusCounts<S extends string> {
   by_status: Record<S, number>
 }
 
-/** GET /api/staff/overview — counts scoped to the signed-in user's role. */
+/** GET /api/v1/staff/overview — counts scoped to the signed-in user's role. */
 export interface StaffOverview {
   scope: 'all' | 'assigned'
   concerns: StatusCounts<ConcernStatus>

@@ -31,11 +31,11 @@ class EventRequestStaffAccessTest extends AdminTestCase
         $attachment = EventRequestAttachment::first()->attachment_id;
 
         return [
-            ['GET', '/api/staff/event-requests'],
-            ['GET', "/api/staff/event-requests/{$id}"],
-            ['GET', "/api/staff/event-requests/{$id}/attachments/{$attachment}"],
-            ['POST', "/api/staff/event-requests/{$id}/decision"],
-            ['POST', "/api/staff/event-requests/{$id}/notes"],
+            ['GET', '/api/v1/staff/event-requests'],
+            ['GET', "/api/v1/staff/event-requests/{$id}"],
+            ['GET', "/api/v1/staff/event-requests/{$id}/attachments/{$attachment}"],
+            ['POST', "/api/v1/staff/event-requests/{$id}/decision"],
+            ['POST', "/api/v1/staff/event-requests/{$id}/notes"],
         ];
     }
 
@@ -56,8 +56,8 @@ class EventRequestStaffAccessTest extends AdminTestCase
 
         foreach ([Role::ADMINISTRATOR, Role::AUTHORIZED_PERSONNEL] as $role) {
             $this->actingAsRole($role);
-            $this->getJson('/api/staff/event-requests')->assertOk();
-            $this->getJson("/api/staff/event-requests/{$this->eventRequest->event_request_id}")->assertOk();
+            $this->getJson('/api/v1/staff/event-requests')->assertOk();
+            $this->getJson("/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}")->assertOk();
         }
     }
 
@@ -65,7 +65,7 @@ class EventRequestStaffAccessTest extends AdminTestCase
     {
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
 
-        $response = $this->getJson('/api/staff/event-requests')
+        $response = $this->getJson('/api/v1/staff/event-requests')
             ->assertOk()
             ->assertJsonPath('data.0.reference_no', $this->eventRequest->reference_no)
             ->assertJsonPath('data.0.barangay', 'Poblacion')
@@ -88,7 +88,7 @@ class EventRequestStaffAccessTest extends AdminTestCase
         $other->update(['status' => 'approved']);
         $this->actingAsRole(Role::ADMINISTRATOR);
 
-        $ids = fn (string $query) => collect($this->getJson('/api/staff/event-requests?'.$query)->assertOk()->json('data'))->pluck('event_request_id')->all();
+        $ids = fn (string $query) => collect($this->getJson('/api/v1/staff/event-requests?'.$query)->assertOk()->json('data'))->pluck('event_request_id')->all();
 
         $this->assertSame([$other->event_request_id], $ids('status=approved'));
         $this->assertSame([$this->eventRequest->event_request_id], $ids('awaiting_decision=1'));
@@ -98,8 +98,8 @@ class EventRequestStaffAccessTest extends AdminTestCase
         $this->assertSame([$other->event_request_id], $ids('date_from='.today()->addDays(20)->toDateString()));
         $this->assertSame([$this->eventRequest->event_request_id], $ids('date_to='.today()->addDays(15)->toDateString()));
         $this->assertSame([], $ids('search=100%25'));
-        $this->getJson('/api/staff/event-requests?status=unknown')->assertUnprocessable()->assertJsonValidationErrors('status');
-        $this->getJson('/api/staff/event-requests?date_from=2026-12-10&date_to=2026-12-01')->assertUnprocessable()->assertJsonValidationErrors('date_to');
+        $this->getJson('/api/v1/staff/event-requests?status=unknown')->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->getJson('/api/v1/staff/event-requests?date_from=2026-12-10&date_to=2026-12-01')->assertUnprocessable()->assertJsonValidationErrors('date_to');
     }
 
     public function test_detail_has_contacts_documents_history_actions_and_same_date_requests(): void
@@ -107,7 +107,7 @@ class EventRequestStaffAccessTest extends AdminTestCase
         $sameDay = $this->submitted(['event_title' => 'Barangay Senior Citizens Assembly', 'contact_number' => '09181234567', 'proposed_start_time' => '13:00', 'proposed_end_time' => '15:00']);
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
 
-        $response = $this->getJson("/api/staff/event-requests/{$this->eventRequest->event_request_id}")
+        $response = $this->getJson("/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}")
             ->assertOk()
             ->assertJsonPath('data.organizer.contact_number', self::PHONE_NORMALIZED)
             ->assertJsonPath('data.organizer.contact_email', 'organizer@example.test')
@@ -121,15 +121,15 @@ class EventRequestStaffAccessTest extends AdminTestCase
 
         $this->assertSame((int) $this->eventRequest->history()->max('history_id'), $response->json('data.latest_history_id'));
         $this->assertStringNotContainsString('file_path', $response->getContent());
-        $this->assertStringNotContainsString('event-requests/'.$this->eventRequest->event_request_id.'/', str_replace('/api/staff/event-requests/', '', $response->getContent()));
-        $this->getJson('/api/staff/event-requests/999999')->assertNotFound();
+        $this->assertStringNotContainsString('event-requests/'.$this->eventRequest->event_request_id.'/', str_replace('/api/v1/staff/event-requests/', '', $response->getContent()));
+        $this->getJson('/api/v1/staff/event-requests/999999')->assertNotFound();
     }
 
     public function test_documents_download_with_safe_headers_pdfs_as_attachments(): void
     {
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
         [$image, $pdf] = EventRequestAttachment::orderBy('attachment_id')->get()->all();
-        $base = "/api/staff/event-requests/{$this->eventRequest->event_request_id}/attachments";
+        $base = "/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}/attachments";
 
         $imageResponse = $this->get("{$base}/{$image->attachment_id}")->assertOk();
         $this->assertSame('image/jpeg', $imageResponse->headers->get('Content-Type'));
@@ -154,10 +154,10 @@ class EventRequestStaffAccessTest extends AdminTestCase
         $otherAttachment = EventRequestAttachment::where('event_request_id', $other->event_request_id)->sole();
         $this->actingAsRole(Role::ADMINISTRATOR);
 
-        $this->getJson("/api/staff/event-requests/{$this->eventRequest->event_request_id}/attachments/{$otherAttachment->attachment_id}")->assertNotFound();
+        $this->getJson("/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}/attachments/{$otherAttachment->attachment_id}")->assertNotFound();
 
         $this->uploadsDisk()->delete($otherAttachment->file_path);
-        $this->getJson("/api/staff/event-requests/{$other->event_request_id}/attachments/{$otherAttachment->attachment_id}")
+        $this->getJson("/api/v1/staff/event-requests/{$other->event_request_id}/attachments/{$otherAttachment->attachment_id}")
             ->assertNotFound()->assertJsonPath('message', 'The attachment file is not available.');
     }
 
@@ -167,7 +167,7 @@ class EventRequestStaffAccessTest extends AdminTestCase
         $user = $this->actingAsRole(Role::ASSIGNED_PERSONNEL);
         Sanctum::actingAs($user);
 
-        $this->getJson('/api/staff/event-requests')->assertForbidden();
-        $this->getJson('/api/staff/overview')->assertOk()->assertJsonPath('data.event_requests', null);
+        $this->getJson('/api/v1/staff/event-requests')->assertForbidden();
+        $this->getJson('/api/v1/staff/overview')->assertOk()->assertJsonPath('data.event_requests', null);
     }
 }

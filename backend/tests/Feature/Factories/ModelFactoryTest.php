@@ -55,7 +55,7 @@ class ModelFactoryTest extends AdminTestCase
     {
         $concern = Concern::factory()->make();
 
-        $this->post('/api/public/concerns', Arr::only($concern->getAttributes(), [
+        $this->post('/api/v1/public/concerns', Arr::only($concern->getAttributes(), [
             'barangay_id', 'submitter_name', 'contact_number', 'contact_email', 'location', 'description',
         ]), ['Accept' => 'application/json'])->assertCreated();
     }
@@ -64,7 +64,7 @@ class ModelFactoryTest extends AdminTestCase
     {
         $concern = Concern::factory()->create();
 
-        $this->postJson('/api/public/concerns/track', [
+        $this->postJson('/api/v1/public/concerns/track', [
             'reference_no' => $concern->reference_no,
             'contact_number' => $concern->contact_number,
         ])->assertOk()
@@ -106,7 +106,7 @@ class ModelFactoryTest extends AdminTestCase
         $this->assertFalse(Concern::visibleTo(Personnel::factory()->create()->user)->whereKey($concern->concern_id)->exists());
 
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
-        $this->getJson("/api/staff/concerns/{$concern->concern_id}")->assertOk()->assertJsonPath('data.status', 'assigned');
+        $this->getJson("/api/v1/staff/concerns/{$concern->concern_id}")->assertOk()->assertJsonPath('data.status', 'assigned');
     }
 
     public function test_the_assigned_state_creates_an_assignee_when_none_is_given(): void
@@ -156,7 +156,7 @@ class ModelFactoryTest extends AdminTestCase
         $data = $eventRequest->getAttributes();
 
         // The form sends the date as YYYY-MM-DD and the times as HH:MM.
-        $this->post('/api/public/event-requests', [
+        $this->post('/api/v1/public/event-requests', [
             ...Arr::only($data, [
                 'barangay_id', 'organizer_name', 'contact_number', 'contact_email', 'event_title',
                 'event_type', 'purpose', 'proposed_venue', 'expected_attendees',
@@ -172,11 +172,11 @@ class ModelFactoryTest extends AdminTestCase
         $eventRequest = EventRequest::factory()->create();
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
 
-        $latest = $this->getJson("/api/staff/event-requests/{$eventRequest->event_request_id}")
+        $latest = $this->getJson("/api/v1/staff/event-requests/{$eventRequest->event_request_id}")
             ->assertOk()
             ->json('data.latest_history_id');
 
-        $this->postJson("/api/staff/event-requests/{$eventRequest->event_request_id}/decision", [
+        $this->postJson("/api/v1/staff/event-requests/{$eventRequest->event_request_id}/decision", [
             'action' => 'start_review',
             'expected_history_id' => $latest,
         ])->assertOk()->assertJsonPath('data.status', 'for_review');
@@ -211,7 +211,7 @@ class ModelFactoryTest extends AdminTestCase
             $this->assertNotEmpty($latest->remarks);
         }
 
-        $this->postJson('/api/public/event-requests/track', [
+        $this->postJson('/api/v1/public/event-requests/track', [
             'reference_no' => $eventRequest->reference_no,
             'contact_number' => $eventRequest->contact_number,
         ])->assertOk()
@@ -225,7 +225,7 @@ class ModelFactoryTest extends AdminTestCase
         $eventRequest = EventRequest::factory()->otherType('Barangay talent show')->create();
 
         $this->assertSame('Other: Barangay talent show', $eventRequest->event_type);
-        $this->postJson('/api/public/event-requests/track', [
+        $this->postJson('/api/v1/public/event-requests/track', [
             'reference_no' => $eventRequest->reference_no,
             'contact_number' => $eventRequest->contact_number,
         ])->assertOk()
@@ -539,7 +539,7 @@ class ModelFactoryTest extends AdminTestCase
 
         // The real form accepts a factory date under the same limits.
         $sample = EventRequest::factory()->make();
-        $this->post('/api/public/event-requests', [
+        $this->post('/api/v1/public/event-requests', [
             ...Arr::only($sample->getAttributes(), ['barangay_id', 'organizer_name', 'contact_number', 'event_title', 'event_type', 'purpose', 'proposed_venue', 'expected_attendees']),
             'proposed_date' => $sample->proposed_date->toDateString(),
             'proposed_start_time' => '08:00',

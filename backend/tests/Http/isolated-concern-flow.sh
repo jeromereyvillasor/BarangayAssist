@@ -90,7 +90,7 @@ SERVER_PID=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/up" && break; sleep 0.2; done
 
 # Refuse to continue against a server that is not answering with the API's JSON.
-HEALTH="$(curl -s "$BASE/api/health")"
+HEALTH="$(curl -s "$BASE/api/v1/health")"
 if [ "$(echo "$HEALTH" | json data.api)" != "ok" ]; then
   echo "The isolated server did not start correctly. Response: ${HEALTH:0:300}" >&2
   echo "Server log:" >&2; tail -20 "$WORK/server.log" >&2
@@ -102,51 +102,51 @@ if [ "$(echo "$HEALTH" | json data.database)" != "connected" ]; then
 fi
 
 # ----------------------------------------------------------------- the checks
-expect "health check" 200 "$(req -o /dev/null -w '%{http_code}' "$BASE/api/health")"
+expect "health check" 200 "$(req -o /dev/null -w '%{http_code}' "$BASE/api/v1/health")"
 expect "submission without CSRF token is refused" 419 \
-  "$(req -o /dev/null -w '%{http_code}' -F barangay_id=1 -F submitter_name=X "$BASE/api/public/concerns")"
+  "$(req -o /dev/null -w '%{http_code}' -F barangay_id=1 -F submitter_name=X "$BASE/api/v1/public/concerns")"
 
 req -o /dev/null "$BASE/sanctum/csrf-cookie"
 
 BODY="$(req -H "X-XSRF-TOKEN: $(xsrf)" \
   -F barangay_id=28 -F submitter_name='Maria Santos' -F contact_number='+63 917 123 4567' -F contact_email='maria@isolated.test' \
   -F location='Purok 3, near the basketball court' -F description='The streetlight near the basketball court has been out for three nights.' \
-  -F category_id=1 -F status=resolved -F "photo=@$(winpath "$WORK/photo.jpg");type=image/jpeg" "$BASE/api/public/concerns")"
+  -F category_id=1 -F status=resolved -F "photo=@$(winpath "$WORK/photo.jpg");type=image/jpeg" "$BASE/api/v1/public/concerns")"
 REF="$(echo "$BODY" | json data.reference_no)"
 expect "submission accepted with status submitted" submitted "$(echo "$BODY" | json data.status)"
 if [[ "$REF" =~ ^BA-C-[0-9]{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$ ]]; then pass "reference number format ($REF)"; else fail "reference number format ($REF)"; fi
 expect "submission response does not echo personal data" "" "$(echo "$BODY" | grep -o 'Maria\|09171234567')"
 
 expect "invalid phone and short description rejected" 422 "$(req -o /dev/null -w '%{http_code}' -H "X-XSRF-TOKEN: $(xsrf)" \
-  -F barangay_id=28 -F submitter_name='Juan Cruz' -F contact_number=12345 -F location='Purok 1' -F description='Too short' "$BASE/api/public/concerns")"
+  -F barangay_id=28 -F submitter_name='Juan Cruz' -F contact_number=12345 -F location='Purok 1' -F description='Too short' "$BASE/api/v1/public/concerns")"
 FAKE="$(req -H "X-XSRF-TOKEN: $(xsrf)" -F barangay_id=28 -F submitter_name='Juan Cruz' -F contact_number=09181234567 \
-  -F location='Purok 1' -F description='Garbage has not been collected for a week now.' -F "photo=@$(winpath "$WORK/fake.jpg");type=image/jpeg" "$BASE/api/public/concerns")"
+  -F location='Purok 1' -F description='Garbage has not been collected for a week now.' -F "photo=@$(winpath "$WORK/fake.jpg");type=image/jpeg" "$BASE/api/v1/public/concerns")"
 expect "disguised image rejected with a single message" '["The photo must be a JPG, PNG, or WebP image."]' "$(echo "$FAKE" | json errors.photo)"
 
 LOWER_REF="$(echo "$REF" | tr 'A-Z' 'a-z')"
 TRACK="$(req -H "X-XSRF-TOKEN: $(xsrf)" -H 'Content-Type: application/json' \
-  -d "{\"reference_no\":\" ${LOWER_REF} \",\"contact_number\":\"0917-123-4567\"}" "$BASE/api/public/concerns/track")"
+  -d "{\"reference_no\":\" ${LOWER_REF} \",\"contact_number\":\"0917-123-4567\"}" "$BASE/api/v1/public/concerns/track")"
 expect "tracking works with a lowercase reference and dashed number" "$REF" "$(echo "$TRACK" | json data.reference_no)"
 expect "tracking never shows the submitter" "" "$(echo "$TRACK" | grep -o 'Maria\|09171234567\|maria@')"
 expect "category stays empty until staff review" "" "$(echo "$TRACK" | json data.category)"
 
 WRONG="$(req -w ' %{http_code}' -H "X-XSRF-TOKEN: $(xsrf)" -H 'Content-Type: application/json' \
-  -d "{\"reference_no\":\"${REF}\",\"contact_number\":\"09998887777\"}" "$BASE/api/public/concerns/track")"
+  -d "{\"reference_no\":\"${REF}\",\"contact_number\":\"09998887777\"}" "$BASE/api/v1/public/concerns/track")"
 UNKNOWN="$(req -w ' %{http_code}' -H "X-XSRF-TOKEN: $(xsrf)" -H 'Content-Type: application/json' \
-  -d '{"reference_no":"BA-C-2026-ZZZZZZZZ","contact_number":"09171234567"}' "$BASE/api/public/concerns/track")"
+  -d '{"reference_no":"BA-C-2026-ZZZZZZZZ","contact_number":"09171234567"}' "$BASE/api/v1/public/concerns/track")"
 expect "wrong number and unknown reference give identical 404s" "$WRONG" "$UNKNOWN"
 expect "not-found status" 404 "${WRONG##* }"
 
-expect "staff list requires sign-in" 401 "$(req -o /dev/null -w '%{http_code}' "$BASE/api/staff/concerns")"
+expect "staff list requires sign-in" 401 "$(req -o /dev/null -w '%{http_code}' "$BASE/api/v1/staff/concerns")"
 expect "staff sign-in" 200 "$(req -o /dev/null -w '%{http_code}' -H "X-XSRF-TOKEN: $(xsrf)" -H 'Content-Type: application/json' \
-  -d "{\"email\":\"reviewer@isolated.test\",\"password\":\"${PASSWORD}\"}" "$BASE/api/auth/login")"
+  -d "{\"email\":\"reviewer@isolated.test\",\"password\":\"${PASSWORD}\"}" "$BASE/api/v1/auth/login")"
 
-LIST="$(req "$BASE/api/staff/concerns")"
+LIST="$(req "$BASE/api/v1/staff/concerns")"
 expect "staff list shows the concern" 1 "$(echo "$LIST" | json meta.total)"
 expect "staff list omits contact details" "" "$(echo "$LIST" | grep -o '09171234567')"
 
 ID="$(echo "$LIST" | json data.0.concern_id)"
-DETAIL="$(req "$BASE/api/staff/concerns/${ID}")"
+DETAIL="$(req "$BASE/api/v1/staff/concerns/${ID}")"
 expect "staff detail shows the contact number" 09171234567 "$(echo "$DETAIL" | json data.submitter.contact_number)"
 URL="$(echo "$DETAIL" | json data.attachments.0.url)"
 
@@ -158,7 +158,7 @@ expect "downloaded photo has no EXIF segment" 0 "$(grep -c 'Exif' "$WORK/downloa
 expect "photo stored in the scratch uploads root" 1 "$(find "$UPLOADS_ROOT" -type f | wc -l | tr -d ' ')"
 expect "no public /storage route" 404 "$(req -o /dev/null -w '%{http_code}' "$BASE/storage/concerns/${ID}/x.jpg")"
 
-expect "sign-out" 200 "$(req -o /dev/null -w '%{http_code}' -X POST -H "X-XSRF-TOKEN: $(xsrf)" "$BASE/api/auth/logout")"
+expect "sign-out" 200 "$(req -o /dev/null -w '%{http_code}' -X POST -H "X-XSRF-TOKEN: $(xsrf)" "$BASE/api/v1/auth/logout")"
 expect "photo download refused after sign-out" 401 "$(req -o /dev/null -w '%{http_code}' "${BASE}${URL}")"
 
 # ------------------------------------------------------------- isolation proof

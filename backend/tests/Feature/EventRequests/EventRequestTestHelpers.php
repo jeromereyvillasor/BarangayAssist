@@ -49,7 +49,7 @@ trait EventRequestTestHelpers
             $data['documents'] = $documents;
         }
 
-        return $this->post('/api/public/event-requests', $data, ['Accept' => 'application/json']);
+        return $this->post('/api/v1/public/event-requests', $data, ['Accept' => 'application/json']);
     }
 
     protected function submitted(array $overrides = [], array $documents = []): EventRequest
@@ -61,7 +61,7 @@ trait EventRequestTestHelpers
 
     protected function track(string $reference, string $contact = self::PHONE): TestResponse
     {
-        return $this->postJson('/api/public/event-requests/track', ['reference_no' => $reference, 'contact_number' => $contact]);
+        return $this->postJson('/api/v1/public/event-requests/track', ['reference_no' => $reference, 'contact_number' => $contact]);
     }
 
     /** @param  array<int, UploadedFile>  $documents */
@@ -72,7 +72,7 @@ trait EventRequestTestHelpers
             $data['documents'] = $documents;
         }
 
-        return $this->post('/api/public/event-requests/resubmit', $data, ['Accept' => 'application/json']);
+        return $this->post('/api/v1/public/event-requests/resubmit', $data, ['Accept' => 'application/json']);
     }
 
     /** Puts a request in For Revision the way a reviewer decision would (used before the staff endpoints are exercised). */

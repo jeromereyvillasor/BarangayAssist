@@ -3,7 +3,7 @@ import type { RoleKey } from './auth'
 export type RecordStatus = 'active' | 'inactive'
 export type AccountStatus = 'active' | 'inactive' | 'locked'
 
-/** GET /api/admin/lookups — options for configuration forms. */
+/** GET /api/v1/admin/lookups — options for configuration forms. */
 export interface AdminLookups {
   roles: Array<{ role_key: RoleKey; role_name: string; assignable: boolean }>
   barangays: Array<{ barangay_id: number; barangay_name: string; status: RecordStatus }>

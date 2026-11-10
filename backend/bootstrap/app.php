@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Middleware\DeprecatedApiAlias;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureUserHasRole;
+use App\Support\ApiVersion;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -11,6 +13,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Session\TokenMismatchException;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -20,9 +23,19 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        // The official API: every route in routes/api.php under /api/v1.
         api: __DIR__.'/../routes/api.php',
+        apiPrefix: ApiVersion::PREFIX,
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        // The deprecated /api alias: the same route definitions with the same "api"
+        // middleware group (Sanctum, throttling), so behavior and rate-limit budgets
+        // are shared. DeprecatedApiAlias adds the Deprecation and Link headers.
+        then: function () {
+            Route::middleware('api')
+                ->prefix(ApiVersion::LEGACY_PREFIX)
+                ->group(base_path('routes/api.php'));
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Sanctum SPA authentication: requests from the React app (stateful
@@ -40,6 +53,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // guests would get a 500. With no redirect, every unauthenticated request
         // gets a JSON 401 and the React app sends the user to its own /login page.
         $middleware->redirectGuestsTo(fn () => null);
+
+        // Marks every response served through the deprecated /api alias, including
+        // rendered errors and unknown paths (global, so it runs even without a route).
+        $middleware->append(DeprecatedApiAlias::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

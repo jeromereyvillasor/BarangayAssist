@@ -56,7 +56,7 @@ class ConcernReviewTest extends AdminTestCase
 
     private function review(array $data)
     {
-        return $this->postJson("/api/staff/concerns/{$this->concern->concern_id}/review", $data);
+        return $this->postJson("/api/v1/staff/concerns/{$this->concern->concern_id}/review", $data);
     }
 
     /** @return array<string, mixed> */
@@ -79,7 +79,7 @@ class ConcernReviewTest extends AdminTestCase
 
     public function test_only_administrators_and_authorized_personnel_may_review(): void
     {
-        $base = "/api/staff/concerns/{$this->concern->concern_id}";
+        $base = "/api/v1/staff/concerns/{$this->concern->concern_id}";
         $this->postJson("{$base}/review", [])->assertUnauthorized();
         $this->getJson("{$base}/routing-options?category_id={$this->infrastructure}")->assertUnauthorized();
         $this->postJson("{$base}/ai-analysis")->assertUnauthorized();
@@ -145,7 +145,7 @@ class ConcernReviewTest extends AdminTestCase
 
         // The assigned personnel can now open the concern, read-only.
         Sanctum::actingAs($this->personnel->user);
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")
             ->assertOk()
             ->assertJsonPath('data.ai_recommendation.category.category_name', 'Infrastructure')
             ->assertJsonPath('data.permissions.can_review', false);
@@ -192,7 +192,7 @@ class ConcernReviewTest extends AdminTestCase
         $this->assertNull($ai->suggested_office_id, 'no rule exists yet');
         $this->actingAsAdmin();
 
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->infrastructure}")
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->infrastructure}")
             ->assertOk()->assertJsonCount(0, 'data.destinations');
         $this->review(['ai_id' => $ai->ai_id, 'category_id' => $this->infrastructure])
             ->assertOk()
@@ -277,7 +277,7 @@ class ConcernReviewTest extends AdminTestCase
 
         $this->review([...$data, 'category_id' => $this->sanitation, 'office_id' => null, 'personnel_id' => null])->assertStatus(409);
         $this->useFakeClassifier();
-        $this->postJson("/api/staff/concerns/{$this->concern->concern_id}/ai-analysis")->assertStatus(409);
+        $this->postJson("/api/v1/staff/concerns/{$this->concern->concern_id}/ai-analysis")->assertStatus(409);
         $this->assertSame(1, Assignment::count());
         $this->assertSame($this->infrastructure, $this->concern->fresh()->category_id);
     }
@@ -355,7 +355,7 @@ class ConcernReviewTest extends AdminTestCase
         $this->rule($this->infrastructure, $this->office('Test Labasan Office'), $this->barangayId('Labasan'));
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
 
-        $response = $this->getJson("/api/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->infrastructure}")
+        $response = $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->infrastructure}")
             ->assertOk()
             ->assertJsonCount(2, 'data.destinations')
             ->assertJsonPath('data.destinations.0.office.office_name', 'Test Poblacion Office')
@@ -368,9 +368,9 @@ class ConcernReviewTest extends AdminTestCase
         $this->assertSame([$this->personnel->personnel_id], array_column($response->json('data.destinations.1.personnel'), 'personnel_id'));
 
         ConcernCategory::whereKey($this->sanitation)->update(['status' => 'inactive']);
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->sanitation}")
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->sanitation}")
             ->assertUnprocessable()->assertJsonValidationErrors('category_id');
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}/routing-options")
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options")
             ->assertUnprocessable()->assertJsonValidationErrors('category_id');
     }
 
@@ -378,15 +378,15 @@ class ConcernReviewTest extends AdminTestCase
 
     public function test_reanalysis_requires_a_configured_service_and_an_unclassified_concern(): void
     {
-        $url = "/api/staff/concerns/{$this->concern->concern_id}/ai-analysis";
+        $url = "/api/v1/staff/concerns/{$this->concern->concern_id}/ai-analysis";
         $this->actingAsAdmin();
 
         $this->postJson($url)->assertStatus(409)->assertJsonPath('message', 'The AI service is not configured. Classify this concern manually.');
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")->assertJsonPath('data.permissions.can_request_analysis', false);
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")->assertJsonPath('data.permissions.can_request_analysis', false);
 
         $this->useFakeClassifier();
         $jobs = DB::table('jobs')->count();
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")->assertJsonPath('data.permissions.can_request_analysis', true);
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")->assertJsonPath('data.permissions.can_request_analysis', true);
         $this->postJson($url)->assertStatus(202)->assertJsonPath('data.queued', true);
         $this->assertSame($jobs + 1, DB::table('jobs')->count());
 
@@ -401,7 +401,7 @@ class ConcernReviewTest extends AdminTestCase
         $this->analyse(new TransientClassifierException('http_5xx'));
 
         $this->actingAsAdmin();
-        $reviewerView = $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")
+        $reviewerView = $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")
             ->assertOk()
             ->assertJsonPath('data.ai_recommendation.result_status', 'failed')
             ->assertJsonPath('data.ai_recommendation.has_suggestion', false)
@@ -417,7 +417,7 @@ class ConcernReviewTest extends AdminTestCase
         $this->rule($this->infrastructure, $this->office);
         $this->review(['ai_id' => AiClassification::max('ai_id'), 'category_id' => $this->infrastructure, 'office_id' => $this->office->office_id, 'personnel_id' => $this->personnel->personnel_id])->assertOk();
         Sanctum::actingAs($this->personnel->user);
-        $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")
             ->assertOk()
             ->assertJsonPath('data.ai_recommendation.result_status', 'failed')
             ->assertJsonPath('data.ai_recommendation.unavailable_reason', null)
@@ -431,7 +431,7 @@ class ConcernReviewTest extends AdminTestCase
         $this->analyse(['category_id' => $this->infrastructure, 'confidence' => 0.41, 'reason' => 'Possibly a road issue.']);
         $this->actingAsAdmin();
 
-        $content = $this->getJson("/api/staff/concerns/{$this->concern->concern_id}")
+        $content = $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}")
             ->assertJsonPath('data.ai_recommendation.uncertain', true)
             ->assertJsonPath('data.ai_recommendation.has_suggestion', true)
             ->assertJsonPath('data.ai_recommendation.reason', 'Possibly a road issue.')
@@ -449,7 +449,7 @@ class ConcernReviewTest extends AdminTestCase
         ])->assertOk();
 
         $this->app['auth']->forgetGuards();
-        $content = $this->postJson('/api/public/concerns/track', ['reference_no' => $this->concern->reference_no, 'contact_number' => self::PHONE])
+        $content = $this->postJson('/api/v1/public/concerns/track', ['reference_no' => $this->concern->reference_no, 'contact_number' => self::PHONE])
             ->assertOk()
             ->assertJsonPath('data.status', 'for_review')
             ->assertJsonPath('data.category', 'Sanitation')

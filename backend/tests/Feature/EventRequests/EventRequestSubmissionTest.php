@@ -22,7 +22,7 @@ class EventRequestSubmissionTest extends AdminTestCase
 
     public function test_event_types_are_listed_for_the_form(): void
     {
-        $this->getJson('/api/public/event-types')
+        $this->getJson('/api/v1/public/event-types')
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data', config('barangayassist.event_requests.types'))

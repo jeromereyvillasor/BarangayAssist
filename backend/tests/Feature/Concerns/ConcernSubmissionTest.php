@@ -175,7 +175,7 @@ class ConcernSubmissionTest extends TestCase
         $data = $this->validConcern();
         $data['photo'] = [$this->photo('a.jpg'), $this->photo('b.jpg')];
 
-        $this->post('/api/public/concerns', $data, ['Accept' => 'application/json'])
+        $this->post('/api/v1/public/concerns', $data, ['Accept' => 'application/json'])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['photo']);
 

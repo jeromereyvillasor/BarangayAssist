@@ -20,7 +20,7 @@ class PublicApiTest extends TestCase
 
     public function test_health_reports_api_and_database_status(): void
     {
-        $this->getJson('/api/health')
+        $this->getJson('/api/v1/health')
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.api', 'ok')
@@ -31,7 +31,7 @@ class PublicApiTest extends TestCase
     {
         Barangay::where('barangay_name', 'Anilao')->update(['status' => 'inactive']);
 
-        $response = $this->getJson('/api/public/barangays')
+        $response = $this->getJson('/api/v1/public/barangays')
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonCount(35, 'data')
@@ -48,7 +48,7 @@ class PublicApiTest extends TestCase
     {
         ConcernCategory::where('category_name', 'Sanitation')->update(['status' => 'inactive']);
 
-        $this->getJson('/api/public/categories')
+        $this->getJson('/api/v1/public/categories')
             ->assertOk()
             ->assertJsonCount(4, 'data')
             ->assertJsonMissing(['category_name' => 'Sanitation'])
@@ -57,14 +57,14 @@ class PublicApiTest extends TestCase
 
     public function test_unknown_endpoint_returns_error_envelope(): void
     {
-        $this->getJson('/api/does-not-exist')
+        $this->getJson('/api/v1/does-not-exist')
             ->assertNotFound()
             ->assertExactJson(['success' => false, 'message' => 'The requested endpoint does not exist.']);
     }
 
     public function test_wrong_method_returns_405_envelope(): void
     {
-        $this->postJson('/api/health')
+        $this->postJson('/api/v1/health')
             ->assertStatus(405)
             ->assertJsonPath('success', false);
     }

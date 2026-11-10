@@ -21,12 +21,12 @@ class AuthorizationTest extends TestCase
 
         // A route that exists only inside this test, to exercise the role middleware.
         Route::middleware(['api', 'auth:sanctum', 'active', 'role:administrator'])
-            ->get('/api/_test/admin-only', fn () => response()->json(['success' => true]));
+            ->get('/api/v1/_test/admin-only', fn () => response()->json(['success' => true]));
     }
 
     public function test_me_requires_authentication(): void
     {
-        $this->getJson('/api/auth/me')
+        $this->getJson('/api/v1/auth/me')
             ->assertUnauthorized()
             ->assertExactJson(['success' => false, 'message' => 'Authentication is required.']);
     }
@@ -36,7 +36,7 @@ class AuthorizationTest extends TestCase
         $user = User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create();
         Sanctum::actingAs($user);
 
-        $this->getJson('/api/auth/me')
+        $this->getJson('/api/v1/auth/me')
             ->assertOk()
             ->assertJsonPath('data.user_id', $user->user_id)
             ->assertJsonPath('data.role.role_key', Role::AUTHORIZED_PERSONNEL)
@@ -47,7 +47,7 @@ class AuthorizationTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->create(['account_status' => 'inactive']));
 
-        $this->getJson('/api/auth/me')
+        $this->getJson('/api/v1/auth/me')
             ->assertForbidden()
             ->assertExactJson(['success' => false, 'message' => 'This account is not active.']);
     }
@@ -56,7 +56,7 @@ class AuthorizationTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->role(Role::ASSIGNED_PERSONNEL)->create());
 
-        $this->getJson('/api/_test/admin-only')
+        $this->getJson('/api/v1/_test/admin-only')
             ->assertForbidden()
             ->assertExactJson(['success' => false, 'message' => 'You do not have permission to perform this action.']);
     }
@@ -65,7 +65,7 @@ class AuthorizationTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->role(Role::ADMINISTRATOR)->create());
 
-        $this->getJson('/api/_test/admin-only')->assertOk();
+        $this->getJson('/api/v1/_test/admin-only')->assertOk();
     }
 
     public function test_passwords_are_stored_hashed_and_verify(): void

@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\EventRequest;
 use App\Models\EventRequestHistory;
 use App\Services\EventRequests\EventRequestDecisionService;
+use App\Support\ApiVersion;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -56,7 +57,7 @@ class StaffEventRequestDetailResource extends JsonResource
                 'mime_type' => $attachment->mime_type,
                 'file_size' => $attachment->file_size,
                 'uploaded_at' => $attachment->uploaded_at?->toAtomString(),
-                'url' => "/api/staff/event-requests/{$this->event_request_id}/attachments/{$attachment->attachment_id}",
+                'url' => ApiVersion::path("staff/event-requests/{$this->event_request_id}/attachments/{$attachment->attachment_id}"),
             ])->values(),
             'history' => $history->map(fn (EventRequestHistory $entry) => [
                 'history_id' => $entry->history_id,

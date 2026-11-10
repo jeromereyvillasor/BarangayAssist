@@ -29,9 +29,9 @@ class PersonnelManagementTest extends AdminTestCase
     {
         $record = Personnel::create($this->link());
 
-        $this->assertOnlyAdministratorsMay('GET', '/api/admin/personnel');
-        $this->assertOnlyAdministratorsMay('POST', '/api/admin/personnel', $this->link(['office_id' => Office::create(['office_name' => 'Other Test Office'])->office_id]));
-        $this->assertOnlyAdministratorsMay('PATCH', "/api/admin/personnel/{$record->personnel_id}", ['status' => 'inactive']);
+        $this->assertOnlyAdministratorsMay('GET', '/api/v1/admin/personnel');
+        $this->assertOnlyAdministratorsMay('POST', '/api/v1/admin/personnel', $this->link(['office_id' => Office::create(['office_name' => 'Other Test Office'])->office_id]));
+        $this->assertOnlyAdministratorsMay('PATCH', "/api/v1/admin/personnel/{$record->personnel_id}", ['status' => 'inactive']);
 
         $this->assertSame(1, Personnel::count());
         $this->assertSame('active', $record->fresh()->status);
@@ -41,7 +41,7 @@ class PersonnelManagementTest extends AdminTestCase
     {
         $this->actingAsAdmin();
 
-        $this->postJson('/api/admin/personnel', $this->link(['position' => '  Field coordinator  ']))
+        $this->postJson('/api/v1/admin/personnel', $this->link(['position' => '  Field coordinator  ']))
             ->assertCreated()
             ->assertJsonPath('data.position', 'Field coordinator')
             ->assertJsonPath('data.status', 'active')
@@ -56,9 +56,9 @@ class PersonnelManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $second = Office::create(['office_name' => 'Second Test Office']);
 
-        $this->postJson('/api/admin/personnel', $this->link())->assertCreated();
-        $this->postJson('/api/admin/personnel', $this->link(['office_id' => $second->office_id]))->assertCreated();
-        $this->postJson('/api/admin/personnel', $this->link())
+        $this->postJson('/api/v1/admin/personnel', $this->link())->assertCreated();
+        $this->postJson('/api/v1/admin/personnel', $this->link(['office_id' => $second->office_id]))->assertCreated();
+        $this->postJson('/api/v1/admin/personnel', $this->link())
             ->assertStatus(422)
             ->assertJsonPath('errors.office_id.0', 'This account is already linked to this office. Edit or reactivate the existing record instead.');
 
@@ -72,14 +72,14 @@ class PersonnelManagementTest extends AdminTestCase
         $inactiveStaff = User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create(['account_status' => 'inactive']);
         $inactiveOffice = Office::create(['office_name' => 'Closed Test Office', 'status' => 'inactive']);
 
-        $this->postJson('/api/admin/personnel', $this->link(['user_id' => $resident->user_id]))
+        $this->postJson('/api/v1/admin/personnel', $this->link(['user_id' => $resident->user_id]))
             ->assertStatus(422)->assertJsonPath('errors.user_id.0', 'Only staff accounts can be linked to an office.');
-        $this->postJson('/api/admin/personnel', $this->link(['user_id' => $inactiveStaff->user_id]))
+        $this->postJson('/api/v1/admin/personnel', $this->link(['user_id' => $inactiveStaff->user_id]))
             ->assertStatus(422)->assertJsonPath('errors.user_id.0', 'The staff account is not active.');
-        $this->postJson('/api/admin/personnel', $this->link(['office_id' => $inactiveOffice->office_id]))
+        $this->postJson('/api/v1/admin/personnel', $this->link(['office_id' => $inactiveOffice->office_id]))
             ->assertStatus(422)->assertJsonPath('errors.office_id.0', 'The office is inactive.');
-        $this->postJson('/api/admin/personnel', $this->link(['user_id' => 99999]))->assertStatus(422)->assertJsonValidationErrors(['user_id']);
-        $this->postJson('/api/admin/personnel', $this->link(['position' => '']))->assertStatus(422)->assertJsonValidationErrors(['position']);
+        $this->postJson('/api/v1/admin/personnel', $this->link(['user_id' => 99999]))->assertStatus(422)->assertJsonValidationErrors(['user_id']);
+        $this->postJson('/api/v1/admin/personnel', $this->link(['position' => '']))->assertStatus(422)->assertJsonValidationErrors(['position']);
 
         $this->assertSame(0, Personnel::count());
     }
@@ -90,12 +90,12 @@ class PersonnelManagementTest extends AdminTestCase
         $record = Personnel::create($this->link());
         $other = Office::create(['office_name' => 'Other Test Office']);
 
-        $this->patchJson("/api/admin/personnel/{$record->personnel_id}", ['position' => 'Team lead', 'status' => 'inactive'])
+        $this->patchJson("/api/v1/admin/personnel/{$record->personnel_id}", ['position' => 'Team lead', 'status' => 'inactive'])
             ->assertOk()->assertJsonPath('data.position', 'Team lead')->assertJsonPath('data.status', 'inactive');
 
-        $this->patchJson("/api/admin/personnel/{$record->personnel_id}", ['office_id' => $other->office_id])
+        $this->patchJson("/api/v1/admin/personnel/{$record->personnel_id}", ['office_id' => $other->office_id])
             ->assertStatus(422)->assertJsonValidationErrors(['office_id']);
-        $this->patchJson("/api/admin/personnel/{$record->personnel_id}", ['user_id' => User::factory()->create()->user_id])
+        $this->patchJson("/api/v1/admin/personnel/{$record->personnel_id}", ['user_id' => User::factory()->create()->user_id])
             ->assertStatus(422)->assertJsonValidationErrors(['user_id']);
 
         $fresh = $record->fresh();
@@ -109,16 +109,16 @@ class PersonnelManagementTest extends AdminTestCase
         $record = Personnel::create($this->link(['status' => 'inactive']));
 
         $this->office->update(['status' => 'inactive']);
-        $this->patchJson("/api/admin/personnel/{$record->personnel_id}", ['status' => 'active'])
+        $this->patchJson("/api/v1/admin/personnel/{$record->personnel_id}", ['status' => 'active'])
             ->assertStatus(422)->assertJsonPath('errors.status.0', 'The office is inactive.');
 
         $this->office->update(['status' => 'active']);
         $this->staff->update(['account_status' => 'locked']);
-        $this->patchJson("/api/admin/personnel/{$record->personnel_id}", ['status' => 'active'])
+        $this->patchJson("/api/v1/admin/personnel/{$record->personnel_id}", ['status' => 'active'])
             ->assertStatus(422)->assertJsonPath('errors.status.0', 'The staff account is not active.');
 
         $this->staff->update(['account_status' => 'active']);
-        $this->patchJson("/api/admin/personnel/{$record->personnel_id}", ['status' => 'active'])->assertOk();
+        $this->patchJson("/api/v1/admin/personnel/{$record->personnel_id}", ['status' => 'active'])->assertOk();
     }
 
     public function test_list_filters_and_search(): void
@@ -129,10 +129,10 @@ class PersonnelManagementTest extends AdminTestCase
         $reviewer = User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create(['full_name' => 'Searchable Reviewer']);
         Personnel::create(['user_id' => $reviewer->user_id, 'office_id' => $other->office_id, 'position' => 'Reviewer', 'status' => 'inactive']);
 
-        $this->getJson('/api/admin/personnel')->assertOk()->assertJsonPath('meta.total', 2);
-        $this->getJson("/api/admin/personnel?office_id={$other->office_id}")->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson('/api/admin/personnel?status=inactive')->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson('/api/admin/personnel?search=searchable')->assertOk()->assertJsonCount(1, 'data')
+        $this->getJson('/api/v1/admin/personnel')->assertOk()->assertJsonPath('meta.total', 2);
+        $this->getJson("/api/v1/admin/personnel?office_id={$other->office_id}")->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/admin/personnel?status=inactive')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/admin/personnel?search=searchable')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.account.full_name', 'Searchable Reviewer');
     }
 
@@ -141,7 +141,7 @@ class PersonnelManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $record = Personnel::create($this->link());
 
-        $this->deleteJson("/api/admin/personnel/{$record->personnel_id}")->assertStatus(405);
+        $this->deleteJson("/api/v1/admin/personnel/{$record->personnel_id}")->assertStatus(405);
         $this->assertSame(1, Personnel::count());
     }
 }

@@ -37,7 +37,7 @@ class EventRequestDecisionTest extends AdminTestCase
 
     private function decide(string $action, ?string $remarks = null, ?int $expected = null): TestResponse
     {
-        return $this->postJson("/api/staff/event-requests/{$this->eventRequest->event_request_id}/decision", [
+        return $this->postJson("/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}/decision", [
             'action' => $action,
             'remarks' => $remarks,
             'expected_history_id' => $expected ?? $this->latestId(),
@@ -135,7 +135,7 @@ class EventRequestDecisionTest extends AdminTestCase
         $this->decide('approve', null, $seen)
             ->assertStatus(409)
             ->assertJsonPath('message', EventRequestDecisionService::STALE_MESSAGE);
-        $this->postJson("/api/staff/event-requests/{$this->eventRequest->event_request_id}/decision", ['action' => 'approve'])
+        $this->postJson("/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}/decision", ['action' => 'approve'])
             ->assertUnprocessable()->assertJsonValidationErrors('expected_history_id');
 
         $this->assertSame('for_review', $this->eventRequest->fresh()->status);
@@ -152,7 +152,7 @@ class EventRequestDecisionTest extends AdminTestCase
             ->assertJsonPath('data.revision_request.remarks', 'Please attach the endorsement letter from the Purok leader.');
 
         $this->resubmit($this->eventRequest, ['response_note' => 'The endorsement letter is attached.'], [$this->pdf()])->assertOk();
-        $detail = $this->getJson("/api/staff/event-requests/{$this->eventRequest->event_request_id}")
+        $detail = $this->getJson("/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}")
             ->assertOk()
             ->assertJsonPath('data.status', 'for_review')
             ->assertJsonPath('data.history.3.decision', 'resubmitted')
@@ -174,7 +174,7 @@ class EventRequestDecisionTest extends AdminTestCase
 
     public function test_internal_notes_are_private_and_never_change_the_status(): void
     {
-        $url = "/api/staff/event-requests/{$this->eventRequest->event_request_id}/notes";
+        $url = "/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}/notes";
 
         $this->postJson($url, ['note' => 'Checked the venue calendar; the court is free that day.'])
             ->assertCreated()
@@ -202,7 +202,7 @@ class EventRequestDecisionTest extends AdminTestCase
     public function test_a_note_makes_an_open_decision_form_stale(): void
     {
         $seen = $this->latestId();
-        $this->postJson("/api/staff/event-requests/{$this->eventRequest->event_request_id}/notes", ['note' => 'Another reviewer is checking this.'])->assertCreated();
+        $this->postJson("/api/v1/staff/event-requests/{$this->eventRequest->event_request_id}/notes", ['note' => 'Another reviewer is checking this.'])->assertCreated();
 
         $this->decide('approve', null, $seen)->assertStatus(409);
     }

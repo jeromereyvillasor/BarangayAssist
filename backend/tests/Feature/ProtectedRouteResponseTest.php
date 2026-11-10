@@ -40,9 +40,9 @@ class ProtectedRouteResponseTest extends TestCase
     {
         $uris = array_column($this->protectedRoutes(), 'uri');
 
-        $this->assertContains('/api/auth/me', $uris);
-        $this->assertContains('/api/staff/concerns', $uris);
-        $this->assertContains('/api/staff/concerns/1/attachments/1', $uris);
+        $this->assertContains('/api/v1/auth/me', $uris);
+        $this->assertContains('/api/v1/staff/concerns', $uris);
+        $this->assertContains('/api/v1/staff/concerns/1/attachments/1', $uris);
     }
 
     public function test_every_protected_route_returns_json_401_for_any_signed_out_request(): void
@@ -65,7 +65,7 @@ class ProtectedRouteResponseTest extends TestCase
 
     public function test_a_request_without_an_accept_header_also_gets_json_401(): void
     {
-        $response = $this->call('GET', '/api/staff/concerns/1/attachments/1');
+        $response = $this->call('GET', '/api/v1/staff/concerns/1/attachments/1');
 
         $response->assertUnauthorized()->assertJsonPath('message', 'Authentication is required.');
     }

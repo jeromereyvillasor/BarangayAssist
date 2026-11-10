@@ -37,7 +37,7 @@ class ApiResponseContractTest extends TestCase
     {
         parent::setUp();
 
-        Route::middleware('api')->prefix('api/__contract')->group(function () {
+        Route::middleware('api')->prefix('api/v1/__contract')->group(function () {
             foreach (['plain', 'resource', 'collection', 'paginated', 'created', 'accepted'] as $action) {
                 Route::get($action, [ApiContractFixtureController::class, $action]);
             }
@@ -76,28 +76,28 @@ class ApiResponseContractTest extends TestCase
 
     public function test_plain_data_is_wrapped_in_the_success_envelope(): void
     {
-        $this->getJson('/api/__contract/plain')
+        $this->getJson('/api/v1/__contract/plain')
             ->assertOk()
             ->assertExactJson(['success' => true, 'data' => ['reference_no' => 'BA-C-2026-TEST0001']]);
     }
 
     public function test_a_resource_keeps_its_data_wrapper_and_gains_success(): void
     {
-        $this->getJson('/api/__contract/resource')
+        $this->getJson('/api/v1/__contract/resource')
             ->assertOk()
             ->assertExactJson(['success' => true, 'data' => ['id' => 7, 'name' => 'Anilao']]);
     }
 
     public function test_a_resource_collection_uses_the_same_envelope(): void
     {
-        $this->getJson('/api/__contract/collection')
+        $this->getJson('/api/v1/__contract/collection')
             ->assertOk()
             ->assertExactJson(['success' => true, 'data' => [['id' => 1], ['id' => 2]]]);
     }
 
     public function test_a_paginated_list_adds_links_and_the_meta_the_frontend_reads(): void
     {
-        $this->getJson('/api/__contract/paginated')
+        $this->getJson('/api/v1/__contract/paginated')
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonCount(2, 'data')
@@ -114,11 +114,11 @@ class ApiResponseContractTest extends TestCase
 
     public function test_created_and_accepted_statuses_keep_the_envelope(): void
     {
-        $this->getJson('/api/__contract/created')
+        $this->getJson('/api/v1/__contract/created')
             ->assertCreated()
             ->assertExactJson(['success' => true, 'data' => ['id' => 9]]);
 
-        $this->getJson('/api/__contract/accepted')
+        $this->getJson('/api/v1/__contract/accepted')
             ->assertAccepted()
             ->assertExactJson(['success' => true, 'data' => ['queued' => true]]);
     }
@@ -141,7 +141,7 @@ class ApiResponseContractTest extends TestCase
 
     public function test_validation_failures_add_field_errors(): void
     {
-        $this->getJson('/api/__contract/throw/validation')
+        $this->getJson('/api/v1/__contract/throw/validation')
             ->assertUnprocessable()
             ->assertExactJson([
                 'success' => false,
@@ -152,31 +152,31 @@ class ApiResponseContractTest extends TestCase
 
     public function test_a_default_authorization_message_is_replaced_and_a_specific_one_is_kept(): void
     {
-        $this->assertFailure($this->getJson('/api/__contract/throw/forbidden'), 403, 'You do not have permission to perform this action.');
-        $this->assertFailure($this->getJson('/api/__contract/throw/forbidden-custom'), 403, 'This account is not active.');
+        $this->assertFailure($this->getJson('/api/v1/__contract/throw/forbidden'), 403, 'You do not have permission to perform this action.');
+        $this->assertFailure($this->getJson('/api/v1/__contract/throw/forbidden-custom'), 403, 'This account is not active.');
     }
 
     public function test_not_found_messages_never_reveal_models_or_routes(): void
     {
-        $model = $this->getJson('/api/__contract/throw/model-missing');
+        $model = $this->getJson('/api/v1/__contract/throw/model-missing');
         $this->assertFailure($model, 404, 'The requested resource was not found.');
         $this->assertStringNotContainsString('User', $model->getContent());
 
-        $route = $this->getJson('/api/__contract/no-such-endpoint');
+        $route = $this->getJson('/api/v1/__contract/no-such-endpoint');
         $this->assertFailure($route, 404, 'The requested endpoint does not exist.');
         $this->assertStringNotContainsString('no-such-endpoint', $route->getContent());
     }
 
     public function test_method_not_allowed_conflict_and_csrf_failures(): void
     {
-        $this->assertFailure($this->postJson('/api/__contract/method-only'), 405, 'This method is not allowed for the requested resource.');
-        $this->assertFailure($this->getJson('/api/__contract/throw/conflict'), 409, 'This request changed since you opened it. Reload to see the latest.');
-        $this->assertFailure($this->getJson('/api/__contract/throw/csrf'), 419, 'Your session has expired. Refresh the page and try again.');
+        $this->assertFailure($this->postJson('/api/v1/__contract/method-only'), 405, 'This method is not allowed for the requested resource.');
+        $this->assertFailure($this->getJson('/api/v1/__contract/throw/conflict'), 409, 'This request changed since you opened it. Reload to see the latest.');
+        $this->assertFailure($this->getJson('/api/v1/__contract/throw/csrf'), 419, 'Your session has expired. Refresh the page and try again.');
     }
 
     public function test_rate_limit_failures_keep_the_retry_after_header(): void
     {
-        $response = $this->getJson('/api/__contract/throw/throttled');
+        $response = $this->getJson('/api/v1/__contract/throw/throttled');
 
         $this->assertFailure($response, 429, 'Too many attempts. Please wait and try again.');
         $response->assertHeader('Retry-After', '30');
@@ -184,7 +184,7 @@ class ApiResponseContractTest extends TestCase
 
     public function test_an_http_error_without_a_message_gets_a_generic_one(): void
     {
-        $this->assertFailure($this->getJson('/api/__contract/throw/http-no-message'), 503, 'The request could not be completed.');
+        $this->assertFailure($this->getJson('/api/v1/__contract/throw/http-no-message'), 503, 'The request could not be completed.');
     }
 
     public function test_unexpected_errors_never_leak_details_even_with_debug_enabled(): void
@@ -192,7 +192,7 @@ class ApiResponseContractTest extends TestCase
         // Details are added only in the local environment; tests run as "testing".
         config(['app.debug' => true]);
 
-        $response = $this->getJson('/api/__contract/throw/unexpected');
+        $response = $this->getJson('/api/v1/__contract/throw/unexpected');
 
         $this->assertFailure($response, 500, 'An unexpected server error occurred. Please try again later.');
         $this->assertStringNotContainsString(self::SECRET, $response->getContent());
@@ -201,7 +201,7 @@ class ApiResponseContractTest extends TestCase
     public function test_api_errors_are_json_even_without_an_accept_header(): void
     {
         $this->assertFailure(
-            $this->get('/api/__contract/throw/conflict'),
+            $this->get('/api/v1/__contract/throw/conflict'),
             409,
             'This request changed since you opened it. Reload to see the latest.'
         );
@@ -221,7 +221,7 @@ class ApiResponseContractTest extends TestCase
     {
         DB::shouldReceive('select')->once()->andThrow(new RuntimeException(self::SECRET));
 
-        $response = $this->getJson('/api/health');
+        $response = $this->getJson('/api/v1/health');
 
         $this->assertFailure($response, 503, 'The database is unavailable.');
         $this->assertStringNotContainsString(self::SECRET, $response->getContent());

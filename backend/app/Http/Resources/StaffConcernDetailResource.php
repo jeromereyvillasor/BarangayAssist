@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Concern;
 use App\Services\Concerns\ConcernClassificationService;
+use App\Support\ApiVersion;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -83,7 +84,7 @@ class StaffConcernDetailResource extends JsonResource
                 'mime_type' => $attachment->mime_type,
                 'file_size' => $attachment->file_size,
                 'uploaded_at' => $attachment->uploaded_at?->toAtomString(),
-                'url' => "/api/staff/concerns/{$this->concern_id}/attachments/{$attachment->attachment_id}",
+                'url' => ApiVersion::path("staff/concerns/{$this->concern_id}/attachments/{$attachment->attachment_id}"),
             ])->values(),
             'history' => $this->statusHistory->map(fn ($entry) => [
                 'history_id' => $entry->history_id,

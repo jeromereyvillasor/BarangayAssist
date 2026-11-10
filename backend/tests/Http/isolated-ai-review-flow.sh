@@ -46,9 +46,9 @@ xsrf() { php -r 'echo urldecode($argv[1]);' "$(grep XSRF-TOKEN "$1" | awk '{prin
 as() { local jar="$WORK/$1.cookies"; shift; curl -s -c "$jar" -b "$jar" -H 'Accept: application/json' -H 'X-Requested-With: XMLHttpRequest' -H "Referer: ${BASE}/" -H "X-XSRF-TOKEN: $(xsrf "$jar" 2>/dev/null)" "$@"; }
 code() { local who="$1"; shift; as "$who" -o /dev/null -w '%{http_code}' "$@"; }
 send() { local who="$1" method="$2" path="$3" body="$4"; as "$who" -X "$method" -H 'Content-Type: application/json' -d "$body" "$BASE$path"; }
-sign_in() { as "$1" -o /dev/null "$BASE/sanctum/csrf-cookie"; code "$1" -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$2\",\"password\":\"$3\"}" "$BASE/api/auth/login"; }
-submit() { as public -X POST -F barangay_id=28 -F "submitter_name=$1" -F contact_number=09171234567 -F contact_email=resident@isolated.test -F "location=$2" -F "description=$3" "$BASE/api/public/concerns"; }
-track() { send public POST /api/public/concerns/track "{\"reference_no\":\"$1\",\"contact_number\":\"09171234567\"}"; }
+sign_in() { as "$1" -o /dev/null "$BASE/sanctum/csrf-cookie"; code "$1" -X POST -H 'Content-Type: application/json' -d "{\"email\":\"$2\",\"password\":\"$3\"}" "$BASE/api/v1/auth/login"; }
+submit() { as public -X POST -F barangay_id=28 -F "submitter_name=$1" -F contact_number=09171234567 -F contact_email=resident@isolated.test -F "location=$2" -F "description=$3" "$BASE/api/v1/public/concerns"; }
+track() { send public POST /api/v1/public/concerns/track "{\"reference_no\":\"$1\",\"contact_number\":\"09171234567\"}"; }
 # Reads the scratch database (the exported settings point artisan at it).
 dbq() { php artisan tinker --execute="$1" 2>/dev/null | tr -d '\r\n'; }
 # Processes queued jobs on the scratch database only (connection checked below).
@@ -102,7 +102,7 @@ expect "the fake provider is ignored outside the testing environment" Unconfigur
 (cd public && exec php -S "127.0.0.1:${PORT}" ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php) >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/up" && break; sleep 0.2; done
-if [ "$(curl -s "$BASE/api/health" | json data.database)" != "connected" ]; then
+if [ "$(curl -s "$BASE/api/v1/health" | json data.database)" != "connected" ]; then
   echo "The isolated server did not start correctly." >&2; tail -20 "$WORK/server.log" >&2; exit 1
 fi
 
@@ -123,7 +123,7 @@ expect "the worker processed every job" "0|3|0" "$(dbq 'echo DB::table("jobs")->
 
 # ------------------------------------------------------------------ reviewer view
 expect "authorized personnel sign-in" 200 "$(sign_in reviewer reviewer@isolated.test "$REVIEWER_PW")"
-DETAIL_A="$(as reviewer "$BASE/api/staff/concerns/${A_ID}")"
+DETAIL_A="$(as reviewer "$BASE/api/v1/staff/concerns/${A_ID}")"
 AI_A="$(echo "$DETAIL_A" | json data.ai_recommendation.ai_id)"
 expect "the concern moved to For Review after analysis" for_review "$(echo "$DETAIL_A" | json data.status)"
 expect "suggested category" Infrastructure "$(echo "$DETAIL_A" | json data.ai_recommendation.category.category_name)"
@@ -143,27 +143,27 @@ expect "resident view has no AI suggestion" 0 "$(echo "$TRACK_A" | php -r '$d = 
 
 # ------------------------------------------------------ assigned personnel cannot review
 expect "assigned personnel sign-in" 200 "$(sign_in worker worker@isolated.test "$WORKER_PW")"
-expect "assigned personnel cannot open an unassigned concern" 403 "$(code worker "$BASE/api/staff/concerns/${A_ID}")"
-expect "assigned personnel cannot review" 403 "$(code worker -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${AI_A},\"category_id\":${INFRA}}" "$BASE/api/staff/concerns/${A_ID}/review")"
-expect "assigned personnel cannot load routing options" 403 "$(code worker "$BASE/api/staff/concerns/${A_ID}/routing-options?category_id=${INFRA}")"
+expect "assigned personnel cannot open an unassigned concern" 403 "$(code worker "$BASE/api/v1/staff/concerns/${A_ID}")"
+expect "assigned personnel cannot review" 403 "$(code worker -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${AI_A},\"category_id\":${INFRA}}" "$BASE/api/v1/staff/concerns/${A_ID}/review")"
+expect "assigned personnel cannot load routing options" 403 "$(code worker "$BASE/api/v1/staff/concerns/${A_ID}/routing-options?category_id=${INFRA}")"
 
 # ------------------------------------------------------- review and initial assignment
-OPTIONS="$(as reviewer "$BASE/api/staff/concerns/${A_ID}/routing-options?category_id=${INFRA}")"
+OPTIONS="$(as reviewer "$BASE/api/v1/staff/concerns/${A_ID}/routing-options?category_id=${INFRA}")"
 expect "routing options list the configured office" "Test Municipal Office" "$(echo "$OPTIONS" | json data.destinations.0.office.office_name)"
 expect "routing options list assignable personnel" "Isolated Field Worker" "$(echo "$OPTIONS" | json data.destinations.0.personnel.0.full_name)"
-expect "an unknown suggestion ID is refused as stale" 409 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":999999,\"category_id\":${INFRA}}" "$BASE/api/staff/concerns/${A_ID}/review")"
-expect "a missing suggestion ID is a validation error" 422 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"category_id\":${INFRA}}" "$BASE/api/staff/concerns/${A_ID}/review")"
-CHANGED="$(send reviewer POST "/api/staff/concerns/${A_ID}/review" "{\"ai_id\":${AI_A},\"category_id\":${SANITATION}}")"
+expect "an unknown suggestion ID is refused as stale" 409 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":999999,\"category_id\":${INFRA}}" "$BASE/api/v1/staff/concerns/${A_ID}/review")"
+expect "a missing suggestion ID is a validation error" 422 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"category_id\":${INFRA}}" "$BASE/api/v1/staff/concerns/${A_ID}/review")"
+CHANGED="$(send reviewer POST "/api/v1/staff/concerns/${A_ID}/review" "{\"ai_id\":${AI_A},\"category_id\":${SANITATION}}")"
 expect "changing the suggestion without remarks is refused" "Explain why your decision differs from the AI suggestion." "$(echo "$CHANGED" | json errors.remarks.0)"
-CONFIRMED="$(send reviewer POST "/api/staff/concerns/${A_ID}/review" "{\"ai_id\":${AI_A},\"category_id\":${INFRA},\"office_id\":${OFFICE_ID},\"personnel_id\":${WORKER_PERSONNEL}}")"
+CONFIRMED="$(send reviewer POST "/api/v1/staff/concerns/${A_ID}/review" "{\"ai_id\":${AI_A},\"category_id\":${INFRA},\"office_id\":${OFFICE_ID},\"personnel_id\":${WORKER_PERSONNEL}}")"
 expect "confirming the suggestion makes the initial assignment" assigned "$(echo "$CONFIRMED" | json data.status)"
 expect "the decision is recorded as matching the AI suggestion" confirmed "$(echo "$CONFIRMED" | json data.ai_recommendation.review_outcome)"
 expect "the reviewer is recorded" "Isolated Test Reviewer" "$(echo "$CONFIRMED" | json data.assignment.confirmed_by)"
 expect "the original AI row is unchanged" "completed|${INFRA}|${OFFICE_ID}|${WORKER_PERSONNEL}" "$(dbq "\$a = App\\Models\\AiClassification::find(${AI_A}); echo \$a->result_status.'|'.\$a->suggested_category_id.'|'.\$a->suggested_office_id.'|'.\$a->suggested_personnel_id;")"
-expect "an assigned concern cannot be reviewed again" 409 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${AI_A},\"category_id\":${SANITATION}}" "$BASE/api/staff/concerns/${A_ID}/review")"
-expect "an assigned concern cannot be re-analysed" 409 "$(code reviewer -X POST "$BASE/api/staff/concerns/${A_ID}/ai-analysis")"
+expect "an assigned concern cannot be reviewed again" 409 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${AI_A},\"category_id\":${SANITATION}}" "$BASE/api/v1/staff/concerns/${A_ID}/review")"
+expect "an assigned concern cannot be re-analysed" 409 "$(code reviewer -X POST "$BASE/api/v1/staff/concerns/${A_ID}/ai-analysis")"
 
-WORKER_VIEW="$(as worker "$BASE/api/staff/concerns/${A_ID}")"
+WORKER_VIEW="$(as worker "$BASE/api/v1/staff/concerns/${A_ID}")"
 expect "assigned personnel can now open the concern" Infrastructure "$(echo "$WORKER_VIEW" | json data.ai_recommendation.category.category_name)"
 expect "assigned personnel do not see the provider" "" "$(echo "$WORKER_VIEW" | json data.ai_recommendation.source)"
 expect "assigned personnel cannot review" "" "$(echo "$WORKER_VIEW" | json data.permissions.can_review)"
@@ -173,36 +173,36 @@ expect "resident sees the assignment" "assigned|Test Municipal Office|3" "$(echo
 expect "resident view has no internal remarks, staff names, or AI details" 0 "$(echo "$TRACK_A" | grep -ci 'classification confirmed\|Isolated Field Worker\|Isolated Test Reviewer\|fake\|suggest')"
 
 # ----------------------------------------------------- no category: manual classification
-DETAIL_B="$(as reviewer "$BASE/api/staff/concerns/${B_ID}")"
+DETAIL_B="$(as reviewer "$BASE/api/v1/staff/concerns/${B_ID}")"
 AI_B="$(echo "$DETAIL_B" | json data.ai_recommendation.ai_id)"
 expect "no matching category is shown as uncertain without a suggestion" "completed||1" "$(echo "$DETAIL_B" | json data.ai_recommendation.result_status)|$(echo "$DETAIL_B" | json data.ai_recommendation.has_suggestion)|$(echo "$DETAIL_B" | json data.ai_recommendation.uncertain)"
-expect "no destination is configured for the manual category" 0 "$(as reviewer "$BASE/api/staff/concerns/${B_ID}/routing-options?category_id=${SAFETY}" | jcount data.destinations)"
-expect "an unconfigured office cannot be assigned" 422 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${AI_B},\"category_id\":${SAFETY},\"office_id\":${OFFICE_ID},\"personnel_id\":${WORKER_PERSONNEL}}" "$BASE/api/staff/concerns/${B_ID}/review")"
-MANUAL_B="$(send reviewer POST "/api/staff/concerns/${B_ID}/review" "{\"ai_id\":${AI_B},\"category_id\":${SAFETY}}")"
+expect "no destination is configured for the manual category" 0 "$(as reviewer "$BASE/api/v1/staff/concerns/${B_ID}/routing-options?category_id=${SAFETY}" | jcount data.destinations)"
+expect "an unconfigured office cannot be assigned" 422 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${AI_B},\"category_id\":${SAFETY},\"office_id\":${OFFICE_ID},\"personnel_id\":${WORKER_PERSONNEL}}" "$BASE/api/v1/staff/concerns/${B_ID}/review")"
+MANUAL_B="$(send reviewer POST "/api/v1/staff/concerns/${B_ID}/review" "{\"ai_id\":${AI_B},\"category_id\":${SAFETY}}")"
 expect "the category is confirmed without remarks or a destination" "for_review|Public Safety||" "$(echo "$MANUAL_B" | json data.status)|$(echo "$MANUAL_B" | json data.category)|$(echo "$MANUAL_B" | json data.office)|$(echo "$MANUAL_B" | json data.ai_recommendation.review_outcome)"
 
 # ------------------------------------------------------------ re-analysis and stale IDs
-FIRST_C="$(as reviewer "$BASE/api/staff/concerns/${C_ID}" | json data.ai_recommendation.ai_id)"
-expect "re-analysis is queued" 202 "$(code reviewer -X POST "$BASE/api/staff/concerns/${C_ID}/ai-analysis")"
+FIRST_C="$(as reviewer "$BASE/api/v1/staff/concerns/${C_ID}" | json data.ai_recommendation.ai_id)"
+expect "re-analysis is queued" 202 "$(code reviewer -X POST "$BASE/api/v1/staff/concerns/${C_ID}/ai-analysis")"
 work
 expect "re-analysis adds a second row without another status entry" "2|1" "$(dbq "echo App\\Models\\AiClassification::where('concern_id', ${C_ID})->count().'|'.App\\Models\\ConcernStatusHistory::where('concern_id', ${C_ID})->where('new_status', 'for_review')->count();")"
-expect "the earlier suggestion can no longer be confirmed" 409 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${FIRST_C},\"category_id\":${SANITATION}}" "$BASE/api/staff/concerns/${C_ID}/review")"
-LATEST_C="$(as reviewer "$BASE/api/staff/concerns/${C_ID}" | json data.ai_recommendation.ai_id)"
-expect "the latest suggestion can be confirmed" for_review "$(send reviewer POST "/api/staff/concerns/${C_ID}/review" "{\"ai_id\":${LATEST_C},\"category_id\":${SANITATION}}" | json data.status)"
+expect "the earlier suggestion can no longer be confirmed" 409 "$(code reviewer -X POST -H 'Content-Type: application/json' -d "{\"ai_id\":${FIRST_C},\"category_id\":${SANITATION}}" "$BASE/api/v1/staff/concerns/${C_ID}/review")"
+LATEST_C="$(as reviewer "$BASE/api/v1/staff/concerns/${C_ID}" | json data.ai_recommendation.ai_id)"
+expect "the latest suggestion can be confirmed" for_review "$(send reviewer POST "/api/v1/staff/concerns/${C_ID}/review" "{\"ai_id\":${LATEST_C},\"category_id\":${SANITATION}}" | json data.status)"
 
 # ---------------------------------------------------------- manual review without AI
 REF_D="$(submit 'Pedro Lim' 'Purok 5' 'Stray dogs gather near the school gate every morning.' | json data.reference_no)"
 D_ID="$(id_of "$REF_D")"
-expect "manual review works before any analysis" for_review "$(send reviewer POST "/api/staff/concerns/${D_ID}/review" "{\"ai_id\":null,\"category_id\":${SAFETY}}" | json data.status)"
+expect "manual review works before any analysis" for_review "$(send reviewer POST "/api/v1/staff/concerns/${D_ID}/review" "{\"ai_id\":null,\"category_id\":${SAFETY}}" | json data.status)"
 work
 expect "the analysis queued earlier is skipped for a classified concern" 0 "$(dbq "echo App\\Models\\AiClassification::where('concern_id', ${D_ID})->count();")"
 
 # ---------------------------------------------------------------- list and dashboard
-expect "awaiting-review filter excludes the assigned concern" 3 "$(as reviewer "$BASE/api/staff/concerns?awaiting_review=1" | jcount data)"
-expect "list shows the AI suggestion beside the confirmed category" "Infrastructure|Infrastructure|1" "$(as reviewer "$BASE/api/staff/concerns?search=${REF_A}" | php -r '$r = json_decode(stream_get_contents(STDIN), true)["data"][0]; echo $r["ai_category"]."|".$r["category"]."|".($r["confirmed"] ? 1 : 0);')"
+expect "awaiting-review filter excludes the assigned concern" 3 "$(as reviewer "$BASE/api/v1/staff/concerns?awaiting_review=1" | jcount data)"
+expect "list shows the AI suggestion beside the confirmed category" "Infrastructure|Infrastructure|1" "$(as reviewer "$BASE/api/v1/staff/concerns?search=${REF_A}" | php -r '$r = json_decode(stream_get_contents(STDIN), true)["data"][0]; echo $r["ai_category"]."|".$r["category"]."|".($r["confirmed"] ? 1 : 0);')"
 expect "administrator sign-in" 200 "$(sign_in admin admin@isolated.test "$ADMIN_PW")"
-expect "administrators see the AI readiness flag" 1 "$(as admin "$BASE/api/staff/overview" | json data.ai_service_configured)"
-expect "other staff do not" "" "$(as reviewer "$BASE/api/staff/overview" | json data.ai_service_configured)"
+expect "administrators see the AI readiness flag" 1 "$(as admin "$BASE/api/v1/staff/overview" | json data.ai_service_configured)"
+expect "other staff do not" "" "$(as reviewer "$BASE/api/v1/staff/overview" | json data.ai_service_configured)"
 
 # ------------------------------------------------------------- logs and isolation proof
 kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; SERVER_PID=""

@@ -1,6 +1,6 @@
 import type { ConcernStatus } from './staff'
 
-/** Response of POST /api/public/concerns — only what the resident needs to track it. */
+/** Response of POST /api/v1/public/concerns — only what the resident needs to track it. */
 export interface ConcernReceipt {
   reference_no: string
   status: ConcernStatus
@@ -17,7 +17,7 @@ export interface ConcernSubmission {
   photo: File | null
 }
 
-/** Response of POST /api/public/concerns/track — the resident-facing view (no personal data). */
+/** Response of POST /api/v1/public/concerns/track — the resident-facing view (no personal data). */
 export interface PublicConcern {
   reference_no: string
   status: ConcernStatus
@@ -36,7 +36,7 @@ export interface PublicConcern {
   }>
 }
 
-/** One row of GET /api/staff/concerns. */
+/** One row of GET /api/v1/staff/concerns. */
 export interface StaffConcernListItem {
   concern_id: number
   reference_no: string
@@ -76,7 +76,7 @@ export interface AiRecommendation {
   review_outcome: 'confirmed' | 'modified' | null
 }
 
-/** GET /api/staff/concerns/{id}. */
+/** GET /api/v1/staff/concerns/{id}. */
 export interface StaffConcernDetail {
   concern_id: number
   reference_no: string
@@ -123,7 +123,7 @@ export interface StaffConcernDetail {
   }>
 }
 
-/** GET /api/staff/concerns/{id}/routing-options — configured destinations for one category. */
+/** GET /api/v1/staff/concerns/{id}/routing-options — configured destinations for one category. */
 export interface RoutingOptions {
   category_id: number
   destinations: Array<{
@@ -135,7 +135,7 @@ export interface RoutingOptions {
   }>
 }
 
-/** POST /api/staff/concerns/{id}/review — category only, or with office and personnel for the initial assignment. */
+/** POST /api/v1/staff/concerns/{id}/review — category only, or with office and personnel for the initial assignment. */
 export interface ReviewDecision {
   ai_id: number | null
   category_id: number

@@ -21,21 +21,21 @@ class StaffOverviewTest extends TestCase
 
     public function test_requires_authentication(): void
     {
-        $this->getJson('/api/staff/overview')->assertUnauthorized();
+        $this->getJson('/api/v1/staff/overview')->assertUnauthorized();
     }
 
     public function test_residents_are_forbidden(): void
     {
         Sanctum::actingAs(User::factory()->role(Role::RESIDENT)->create());
 
-        $this->getJson('/api/staff/overview')->assertForbidden();
+        $this->getJson('/api/v1/staff/overview')->assertForbidden();
     }
 
     public function test_administrator_sees_counts_and_configuration_readiness(): void
     {
         Sanctum::actingAs(User::factory()->role(Role::ADMINISTRATOR)->create());
 
-        $this->getJson('/api/staff/overview')
+        $this->getJson('/api/v1/staff/overview')
             ->assertOk()
             ->assertJsonPath('data.scope', 'all')
             ->assertJsonPath('data.concerns.total', 0)
@@ -51,7 +51,7 @@ class StaffOverviewTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create());
 
-        $this->getJson('/api/staff/overview')
+        $this->getJson('/api/v1/staff/overview')
             ->assertOk()
             ->assertJsonPath('data.scope', 'all')
             ->assertJsonPath('data.configuration', null);
@@ -61,7 +61,7 @@ class StaffOverviewTest extends TestCase
     {
         Sanctum::actingAs(User::factory()->role(Role::ASSIGNED_PERSONNEL)->create());
 
-        $this->getJson('/api/staff/overview')
+        $this->getJson('/api/v1/staff/overview')
             ->assertOk()
             ->assertJsonPath('data.scope', 'assigned')
             ->assertJsonPath('data.concerns.total', 0)

@@ -31,10 +31,10 @@ class StaffAccountManagementTest extends AdminTestCase
     {
         $staff = User::factory()->role(Role::ASSIGNED_PERSONNEL)->create();
 
-        $this->assertOnlyAdministratorsMay('GET', '/api/admin/users');
-        $this->assertOnlyAdministratorsMay('POST', '/api/admin/users', $this->newAccount());
-        $this->assertOnlyAdministratorsMay('PATCH', "/api/admin/users/{$staff->user_id}", ['account_status' => 'inactive']);
-        $this->assertOnlyAdministratorsMay('POST', "/api/admin/users/{$staff->user_id}/password", ['password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD]);
+        $this->assertOnlyAdministratorsMay('GET', '/api/v1/admin/users');
+        $this->assertOnlyAdministratorsMay('POST', '/api/v1/admin/users', $this->newAccount());
+        $this->assertOnlyAdministratorsMay('PATCH', "/api/v1/admin/users/{$staff->user_id}", ['account_status' => 'inactive']);
+        $this->assertOnlyAdministratorsMay('POST', "/api/v1/admin/users/{$staff->user_id}/password", ['password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD]);
 
         $this->assertSame('active', $staff->fresh()->account_status);
         $this->assertSame(0, User::where('email', 'reviewer@example.test')->count());
@@ -44,7 +44,7 @@ class StaffAccountManagementTest extends AdminTestCase
     {
         $this->actingAsAdmin();
 
-        $response = $this->postJson('/api/admin/users', $this->newAccount())
+        $response = $this->postJson('/api/v1/admin/users', $this->newAccount())
             ->assertCreated()
             ->assertJsonPath('data.email', 'reviewer@example.test')
             ->assertJsonPath('data.role.role_key', Role::AUTHORIZED_PERSONNEL)
@@ -57,7 +57,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $this->assertSame('bcrypt', password_get_info($account->password_hash)['algoName']);
         $this->assertTrue(password_verify(self::PASSWORD, $account->password_hash));
 
-        $this->postJson('/api/admin/users', $this->newAccount(['email' => 'worker@example.test', 'role' => Role::ASSIGNED_PERSONNEL]))
+        $this->postJson('/api/v1/admin/users', $this->newAccount(['email' => 'worker@example.test', 'role' => Role::ASSIGNED_PERSONNEL]))
             ->assertCreated()->assertJsonPath('data.role.role_key', Role::ASSIGNED_PERSONNEL);
     }
 
@@ -66,7 +66,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $this->actingAsAdmin();
 
         foreach ([Role::ADMINISTRATOR, Role::RESIDENT, 'superuser'] as $role) {
-            $this->postJson('/api/admin/users', $this->newAccount(['role' => $role]))
+            $this->postJson('/api/v1/admin/users', $this->newAccount(['role' => $role]))
                 ->assertStatus(422)->assertJsonValidationErrors(['role']);
         }
 
@@ -78,12 +78,12 @@ class StaffAccountManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         User::factory()->create(['email' => 'taken@example.test']);
 
-        $this->postJson('/api/admin/users', $this->newAccount(['email' => 'TAKEN@example.test']))->assertStatus(422)->assertJsonValidationErrors(['email']);
-        $this->postJson('/api/admin/users', $this->newAccount(['email' => 'not-an-email']))->assertStatus(422)->assertJsonValidationErrors(['email']);
-        $this->postJson('/api/admin/users', $this->newAccount(['full_name' => '']))->assertStatus(422)->assertJsonValidationErrors(['full_name']);
-        $this->postJson('/api/admin/users', $this->newAccount(['password' => 'short-pass', 'password_confirmation' => 'short-pass']))->assertStatus(422)->assertJsonValidationErrors(['password']);
-        $this->postJson('/api/admin/users', $this->newAccount(['password_confirmation' => 'different-horse-battery']))->assertStatus(422)->assertJsonValidationErrors(['password']);
-        $this->postJson('/api/admin/users', $this->newAccount(['account_status' => 'locked']))->assertStatus(422)->assertJsonValidationErrors(['account_status']);
+        $this->postJson('/api/v1/admin/users', $this->newAccount(['email' => 'TAKEN@example.test']))->assertStatus(422)->assertJsonValidationErrors(['email']);
+        $this->postJson('/api/v1/admin/users', $this->newAccount(['email' => 'not-an-email']))->assertStatus(422)->assertJsonValidationErrors(['email']);
+        $this->postJson('/api/v1/admin/users', $this->newAccount(['full_name' => '']))->assertStatus(422)->assertJsonValidationErrors(['full_name']);
+        $this->postJson('/api/v1/admin/users', $this->newAccount(['password' => 'short-pass', 'password_confirmation' => 'short-pass']))->assertStatus(422)->assertJsonValidationErrors(['password']);
+        $this->postJson('/api/v1/admin/users', $this->newAccount(['password_confirmation' => 'different-horse-battery']))->assertStatus(422)->assertJsonValidationErrors(['password']);
+        $this->postJson('/api/v1/admin/users', $this->newAccount(['account_status' => 'locked']))->assertStatus(422)->assertJsonValidationErrors(['account_status']);
     }
 
     public function test_administrator_edits_a_staff_account(): void
@@ -92,14 +92,14 @@ class StaffAccountManagementTest extends AdminTestCase
         $staff = User::factory()->role(Role::ASSIGNED_PERSONNEL)->create(['password_hash' => 'original-password-1']);
         $hashBefore = $staff->fresh()->password_hash;
 
-        $this->patchJson("/api/admin/users/{$staff->user_id}", ['full_name' => 'Renamed Staff', 'email' => 'Renamed@Example.test', 'role' => Role::AUTHORIZED_PERSONNEL])
+        $this->patchJson("/api/v1/admin/users/{$staff->user_id}", ['full_name' => 'Renamed Staff', 'email' => 'Renamed@Example.test', 'role' => Role::AUTHORIZED_PERSONNEL])
             ->assertOk()
             ->assertJsonPath('data.full_name', 'Renamed Staff')
             ->assertJsonPath('data.email', 'renamed@example.test')
             ->assertJsonPath('data.role.role_key', Role::AUTHORIZED_PERSONNEL);
 
         $this->assertSame($hashBefore, $staff->fresh()->password_hash, 'Editing details must not change the password.');
-        $this->patchJson("/api/admin/users/{$staff->user_id}", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])
+        $this->patchJson("/api/v1/admin/users/{$staff->user_id}", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])
             ->assertStatus(422)->assertJsonValidationErrors(['password']);
     }
 
@@ -109,7 +109,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $staff = User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create();
 
         foreach ([Role::ADMINISTRATOR, Role::RESIDENT] as $role) {
-            $this->patchJson("/api/admin/users/{$staff->user_id}", ['role' => $role])->assertStatus(422)->assertJsonValidationErrors(['role']);
+            $this->patchJson("/api/v1/admin/users/{$staff->user_id}", ['role' => $role])->assertStatus(422)->assertJsonValidationErrors(['role']);
         }
 
         $this->assertTrue($staff->fresh()->hasRole(Role::AUTHORIZED_PERSONNEL));
@@ -123,16 +123,16 @@ class StaffAccountManagementTest extends AdminTestCase
         foreach ([$self, $otherAdmin] as $admin) {
             $before = $admin->fresh()->getAttributes();
 
-            $this->patchJson("/api/admin/users/{$admin->user_id}", ['account_status' => 'inactive'])->assertForbidden();
-            $this->patchJson("/api/admin/users/{$admin->user_id}", ['role' => Role::AUTHORIZED_PERSONNEL])->assertForbidden();
+            $this->patchJson("/api/v1/admin/users/{$admin->user_id}", ['account_status' => 'inactive'])->assertForbidden();
+            $this->patchJson("/api/v1/admin/users/{$admin->user_id}", ['role' => Role::AUTHORIZED_PERSONNEL])->assertForbidden();
             // Invalid input still gets 403, not a validation response, for a non-editable account.
-            $this->patchJson("/api/admin/users/{$admin->user_id}", ['email' => 'not-an-email'])->assertForbidden();
-            $this->postJson("/api/admin/users/{$admin->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])->assertForbidden();
+            $this->patchJson("/api/v1/admin/users/{$admin->user_id}", ['email' => 'not-an-email'])->assertForbidden();
+            $this->postJson("/api/v1/admin/users/{$admin->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])->assertForbidden();
 
             $this->assertSame($before, $admin->fresh()->getAttributes());
         }
 
-        $this->getJson('/api/admin/users?role=administrator')
+        $this->getJson('/api/v1/admin/users?role=administrator')
             ->assertOk()
             ->assertJsonPath('data.0.editable', false);
     }
@@ -142,7 +142,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $resident = User::factory()->role(Role::RESIDENT)->create();
 
-        $this->patchJson("/api/admin/users/{$resident->user_id}", ['role' => Role::AUTHORIZED_PERSONNEL])->assertForbidden();
+        $this->patchJson("/api/v1/admin/users/{$resident->user_id}", ['role' => Role::AUTHORIZED_PERSONNEL])->assertForbidden();
         $this->assertTrue($resident->fresh()->hasRole(Role::RESIDENT));
     }
 
@@ -152,17 +152,17 @@ class StaffAccountManagementTest extends AdminTestCase
 
         foreach (['inactive', 'locked'] as $status) {
             $this->actingAsAdmin();
-            $this->patchJson("/api/admin/users/{$staff->user_id}", ['account_status' => $status])
+            $this->patchJson("/api/v1/admin/users/{$staff->user_id}", ['account_status' => $status])
                 ->assertOk()->assertJsonPath('data.account_status', $status);
 
             Sanctum::actingAs($staff->fresh());
-            $this->getJson('/api/staff/concerns')->assertForbidden()->assertJsonPath('message', 'This account is not active.');
+            $this->getJson('/api/v1/staff/concerns')->assertForbidden()->assertJsonPath('message', 'This account is not active.');
         }
 
         $this->actingAsAdmin();
-        $this->patchJson("/api/admin/users/{$staff->user_id}", ['account_status' => 'active'])->assertOk();
+        $this->patchJson("/api/v1/admin/users/{$staff->user_id}", ['account_status' => 'active'])->assertOk();
         Sanctum::actingAs($staff->fresh());
-        $this->getJson('/api/staff/concerns')->assertOk();
+        $this->getJson('/api/v1/staff/concerns')->assertOk();
     }
 
     public function test_administrator_resets_a_staff_password(): void
@@ -170,12 +170,12 @@ class StaffAccountManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $staff = User::factory()->role(Role::ASSIGNED_PERSONNEL)->create(['password_hash' => 'original-password-1']);
 
-        $this->postJson("/api/admin/users/{$staff->user_id}/password", ['password' => 'short', 'password_confirmation' => 'short'])
+        $this->postJson("/api/v1/admin/users/{$staff->user_id}/password", ['password' => 'short', 'password_confirmation' => 'short'])
             ->assertStatus(422)->assertJsonValidationErrors(['password']);
-        $this->postJson("/api/admin/users/{$staff->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'different-pass-123'])
+        $this->postJson("/api/v1/admin/users/{$staff->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'different-pass-123'])
             ->assertStatus(422)->assertJsonValidationErrors(['password']);
 
-        $response = $this->postJson("/api/admin/users/{$staff->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])
+        $response = $this->postJson("/api/v1/admin/users/{$staff->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])
             ->assertOk()->assertExactJson(['success' => true, 'data' => ['password_reset' => true]]);
 
         $this->assertStringNotContainsString('new-password-123', $response->getContent());
@@ -193,15 +193,15 @@ class StaffAccountManagementTest extends AdminTestCase
         Personnel::create(['user_id' => $staff->user_id, 'office_id' => $office->office_id, 'position' => 'Test position']);
         User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create(['account_status' => 'inactive']);
 
-        $response = $this->getJson('/api/admin/users')->assertOk()->assertJsonPath('meta.total', 3);
+        $response = $this->getJson('/api/v1/admin/users')->assertOk()->assertJsonPath('meta.total', 3);
         $this->assertStringNotContainsString('$2y$', $response->getContent());
         $this->assertStringNotContainsString('password_hash', $response->getContent());
 
-        $this->getJson('/api/admin/users?search=findable')->assertOk()->assertJsonCount(1, 'data')
+        $this->getJson('/api/v1/admin/users?search=findable')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.offices.0.office_name', 'Test Office');
-        $this->getJson('/api/admin/users?role=assigned_personnel')->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson('/api/admin/users?status=inactive')->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson('/api/admin/users?role=superuser')->assertStatus(422);
+        $this->getJson('/api/v1/admin/users?role=assigned_personnel')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/admin/users?status=inactive')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/admin/users?role=superuser')->assertStatus(422);
     }
 
     /** Stores a session row for the user, as the "database" session driver would. */
@@ -232,7 +232,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $this->storeSession($bystander);
         $this->storeSession($admin);
 
-        $this->postJson("/api/admin/users/{$target->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])
+        $this->postJson("/api/v1/admin/users/{$target->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])
             ->assertOk();
 
         $this->assertSame(0, $this->sessionCount($target), "The reset account's sessions must be ended.");
@@ -247,7 +247,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $target = User::factory()->role(Role::AUTHORIZED_PERSONNEL)->create();
         $this->storeSession($target);
 
-        $this->postJson("/api/admin/users/{$target->user_id}/password", ['password' => 'short', 'password_confirmation' => 'short'])->assertStatus(422);
+        $this->postJson("/api/v1/admin/users/{$target->user_id}/password", ['password' => 'short', 'password_confirmation' => 'short'])->assertStatus(422);
 
         $this->assertSame(1, $this->sessionCount($target));
     }
@@ -263,7 +263,7 @@ class StaffAccountManagementTest extends AdminTestCase
             $this->storeSession($target);
             $this->storeSession($bystander);
 
-            $this->patchJson("/api/admin/users/{$target->user_id}", ['account_status' => $status])->assertOk();
+            $this->patchJson("/api/v1/admin/users/{$target->user_id}", ['account_status' => $status])->assertOk();
 
             $this->assertSame(0, $this->sessionCount($target), "Setting the account to {$status} must end its sessions.");
             $this->assertSame(1, $this->sessionCount($bystander));
@@ -277,8 +277,8 @@ class StaffAccountManagementTest extends AdminTestCase
         $target = User::factory()->role(Role::ASSIGNED_PERSONNEL)->create();
         $this->storeSession($target);
 
-        $this->patchJson("/api/admin/users/{$target->user_id}", ['full_name' => 'Renamed Staff', 'role' => Role::AUTHORIZED_PERSONNEL])->assertOk();
-        $this->patchJson("/api/admin/users/{$target->user_id}", ['account_status' => 'active'])->assertOk();
+        $this->patchJson("/api/v1/admin/users/{$target->user_id}", ['full_name' => 'Renamed Staff', 'role' => Role::AUTHORIZED_PERSONNEL])->assertOk();
+        $this->patchJson("/api/v1/admin/users/{$target->user_id}", ['account_status' => 'active'])->assertOk();
 
         $this->assertSame(1, $this->sessionCount($target));
     }
@@ -290,7 +290,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $target = User::factory()->role(Role::ASSIGNED_PERSONNEL)->create();
         $this->storeSession($target);
 
-        $this->postJson("/api/admin/users/{$target->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])->assertOk();
+        $this->postJson("/api/v1/admin/users/{$target->user_id}/password", ['password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])->assertOk();
 
         $this->assertSame(1, $this->sessionCount($target), 'Without the database driver the table is not the session store, so it is left untouched.');
         $this->assertTrue(password_verify('new-password-123', $target->fresh()->password_hash));
@@ -301,7 +301,7 @@ class StaffAccountManagementTest extends AdminTestCase
         $this->actingAsAdmin();
         $staff = User::factory()->role(Role::ASSIGNED_PERSONNEL)->create();
 
-        $this->deleteJson("/api/admin/users/{$staff->user_id}")->assertStatus(405);
+        $this->deleteJson("/api/v1/admin/users/{$staff->user_id}")->assertStatus(405);
         $this->assertNotNull($staff->fresh());
     }
 }
