@@ -1,0 +1,51 @@
+# Manual verification scripts
+
+These scripts are **run by hand**. They are **not** part of the automated suite: `php artisan test` only runs `tests/Unit` and `tests/Feature` (see `phpunit.xml`), and the isolated HTTP scripts in `tests/Http` are separate again.
+
+They were used to verify Phases 6 and 7 against a real MySQL server and a real browser, which the automated suite (in-memory SQLite) cannot do. Run them when the matching code changes.
+
+## Safety rules built into every script
+
+- **Never the live database.**
+  - The MySQL scripts use their own temporary database (`barangayassist_p7_verify` or `barangayassist_p7_concurrency`).
+  - They refuse to run unless all of these hold:
+    - `DB_DATABASE` is exported as that exact name;
+    - Laravel's configured database and the open connection both report it;
+    - `APP_ENV` is not `production`.
+  - Each script creates its database only if it doesn't already exist.
+  - Each drops only that exact name, after checking it.
+  - The browser scripts use a scratch SQLite file in a new temp folder and refuse to continue unless artisan is connected to it.
+- **Never the live servers.** The browser scripts refuse ports 8000 and 5173. When they clean up, they stop only a process that is listening on their own ports and whose command line names that port.
+- **No credentials in the files.**
+  - MySQL connection details come from Laravel's configuration.
+  - Browser test accounts exist only in the scratch database, with passwords generated randomly on every run.
+- **`backend/.env` is never edited.** Overrides are environment variables for the script's own processes. The runners refuse to start if a cached Laravel config (`bootstrap/cache/config.php`) would ignore them.
+
+## Requirements
+
+- Git Bash on Windows (the scripts use `cygpath`, `netstat`, `taskkill`, and PowerShell for process checks).
+- PHP 8.4 and the MySQL server from Laragon, running.
+- Node.js with the frontend dependencies installed (`frontend/node_modules`).
+- Microsoft Edge (for the browser checks). Set `EDGE_PATH` if it is not in the default location.
+
+## Scripts
+
+| Script | What it verifies | Typical duration |
+|---|---|---|
+| `mysql/run-migration-verify.sh` | The Phase 7 migration (`2026_11_05_100001_add_visibility_to_event_request_history`) on MySQL. It covers: apply; the 8-value enum; `is_public` definition; existing rows kept; rollback with and without internal notes; re-runs after simulated partial failures; compatible and incompatible existing columns; foreign keys and indexes. | about 1 minute |
+| `mysql/run-concurrency.sh` | Event request concurrency on MySQL, with simultaneous actors as separate processes. It covers: row locking; two simultaneous decisions; a stale view; note against decision; requester update against rejection; partial-failure rollback; the duplicate-submission lock (8 identical submissions, 3 rounds); simultaneous updates to the same details; submission against update; lock timeout; unrelated submissions not delayed; orphan checks. | 2–3 minutes |
+| `browser/phase6-review-stack.sh` | Phase 6 screens (AI suggestion panel, review, initial assignment, Assigned Personnel view, 390 px) on an isolated stack: Laravel `:8014` and Vite `:5182`. Uses `APP_ENV=testing` and the test-only fake classifier. | 2–4 minutes |
+| `browser/phase7-event-request-stack.sh` | Phase 7 screens: submission with uploads, tracking, review, revision, requester update, approval and rejection, internal notes, downloads, Assigned Personnel restrictions, 390 px. Runs on Laravel `:8016` and Vite `:5183`. | 3–5 minutes |
+
+Run from the repository root, for example:
+
+```bash
+bash backend/tests/Manual/mysql/run-migration-verify.sh
+bash backend/tests/Manual/mysql/run-concurrency.sh
+bash backend/tests/Manual/browser/phase6-review-stack.sh
+bash backend/tests/Manual/browser/phase7-event-request-stack.sh
+```
+
+Each script prints `PASS` / `FAIL` lines and exits non-zero on any failure. The browser scripts print the folder that holds their screenshots.
+
+`browser/stack-common.sh` is shared setup sourced by both browser scripts. The `.mjs` files are started by the stack scripts and should not be run on their own.

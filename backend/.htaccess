@@ -1,0 +1,4 @@
+# Laragon's Apache serves all of C:\laragon\www, which includes this Laravel
+# project. Deny every direct web request so .env, storage/, vendor/ and source
+# files can never be downloaded. The API is served by `php artisan serve`.
+Require all denied

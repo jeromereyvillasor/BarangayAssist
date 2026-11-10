@@ -1,0 +1,253 @@
+# BarangayAssist
+
+**BarangayAssist: A Web-Based Citizen Concern and Barangay Event Request Management System with AI-Assisted Classification and Routing for the Municipality of Bongabong, Oriental Mindoro**
+
+Application Development and Emerging Technologies / Web Systems and Technologies 2 project, Bachelor of Science in Information Technology, Mindoro State University – Bongabong Campus.
+
+**Client:** Local Government Unit (LGU) of Bongabong, Oriental Mindoro
+**Intended coverage:** all barangays of the Municipality of Bongabong (configurable)
+
+## In plain language
+
+BarangayAssist is a website where residents can report a community concern (such as a broken streetlight or uncollected garbage) or ask for an upcoming barangay event to be evaluated. No account is needed. Each submission gets a **reference number**, which the resident uses with their mobile number to follow its progress online.
+
+LGU and barangay personnel sign in to a staff workspace to review these submissions. For concerns, the system can suggest a category with AI assistance, but **a person always makes the decision**. Event requests are **never** decided by AI: authorized personnel approve them, reject them with a reason, or ask the requester for more information.
+
+Many details, such as the event types, date limits, and the wording shown to residents, are **interim placeholders** until the LGU confirms them.
+
+## What is implemented
+
+| Area | Status |
+|---|---|
+| Public concern submission (with photo) and tracking | Implemented (Phase 4) |
+| Staff authentication, roles, dashboard | Implemented (Phase 3) |
+| Administrative configuration: offices, staff accounts, personnel, routing destinations, categories, barangays | Implemented (Phase 5) |
+| AI-assisted concern classification, human review, initial assignment | Implemented (Phase 6). **No external AI provider is connected**, so concerns are classified by staff for now. |
+| Barangay event requests: submission (with documents), tracking, requester updates, staff review, decisions, internal notes | Implemented (Phase 7, commit `9c74b80`) |
+| Concern status updates after assignment (In Progress, Resolved), resolution notes, reassignment, reports | **Not implemented** (Phase 8) |
+| Email or SMS notifications | **Not implemented** |
+| ISO/IEC 25010 evaluation, user-acceptance testing | **Not done** |
+
+The AI component is advisory only. It never approves, rejects, assigns, or resolves anything, and it is not used for event requests.
+
+## Technology stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, React Router, Zustand, Axios, React Hook Form, Zod, date-fns, Lucide React. Recharts is installed but not used yet. |
+| Backend | Laravel 13 REST API, Eloquent ORM, Laravel Sanctum (SPA cookie authentication) |
+| Database | MySQL 8.4 (InnoDB, utf8mb4), managed with phpMyAdmin |
+| Local environment | Laragon on Windows (PHP 8.4, MySQL 8.4, Composer) |
+
+React handles the user interface only. All business rules and permissions are enforced by Laravel. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Repository layout
+
+```
+Final_BarangayAssist/
+├── backend/                     Laravel 13 API
+│   ├── app/
+│   │   ├── Console/Commands/    create-admin, create-staff, classify-pending
+│   │   ├── Http/Controllers/Api/ Public, Staff, Admin controllers
+│   │   ├── Http/Middleware/     role and active-account checks
+│   │   ├── Http/Requests/       form request validation
+│   │   ├── Http/Resources/      API response shapes
+│   │   ├── Jobs/                ClassifyConcern (queued AI analysis)
+│   │   ├── Models/              Eloquent models for every table
+│   │   ├── Policies/            record-level permissions
+│   │   ├── Services/            business logic (Ai, Concerns, EventRequests, …)
+│   │   └── Support/             BaselineMigration, PhoneNumber
+│   ├── config/barangayassist.php project settings (uploads, rate limits, AI, event requests)
+│   ├── database/migrations/     the database schema (source of truth)
+│   ├── database/seeders/        roles, barangays, categories (idempotent)
+│   ├── routes/api.php
+│   └── tests/                   Feature (automated), Http (isolated scripts), Manual (verification scripts)
+├── frontend/                    React + TypeScript + Vite application
+├── docs/                        architecture, API, database, ERD, roles, workflows, security, testing
+├── README.md
+└── DEVELOPMENT_NOTES.md
+```
+
+## Requirements
+
+- Laragon with MySQL 8 and PHP 8.4 (the `pdo_mysql`, `mbstring`, `openssl`, `intl`, `fileinfo`, `gd`, and `zip` extensions enabled)
+- Composer 2
+- Node.js 20 or later with npm
+
+## Setup
+
+### 1. Start MySQL
+
+Open Laragon and click **Start All**. The default Laragon MySQL account is `root` with an empty password on port 3306.
+
+### 2. Create the database (new computers only)
+
+If `barangayassist_db` does not exist yet, create it in phpMyAdmin (`http://localhost/phpmyadmin` → **New** → name `barangayassist_db`, collation `utf8mb4_unicode_ci`), or run:
+
+```bash
+mysql -u root -e "CREATE DATABASE barangayassist_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+```
+
+### 3. Configure and install the backend
+
+```bash
+cd backend
+composer install
+cp .env.example .env
+php artisan key:generate
+```
+
+Check the `DB_*` values in `backend/.env` against your MySQL settings.
+
+### 4. Run migrations and seeders
+
+```bash
+php artisan migrate
+php artisan db:seed
+php artisan migrate:status
+```
+
+Both commands are safe to run again. Seeders never duplicate barangays or categories and never overwrite changes an administrator has made.
+
+### 5. Create the first administrator
+
+No default accounts or passwords exist. Create one with:
+
+```bash
+php artisan barangayassist:create-admin
+```
+
+You will be asked for a name, an email address, and a password of at least 12 characters, entered twice.
+
+Staff accounts (Authorized Personnel or Assigned Personnel) are created the same way, or later by an administrator on the Staff Accounts page:
+
+```bash
+php artisan barangayassist:create-staff --role=authorized_personnel
+```
+
+Without `--role` you are asked to choose; the default is `authorized_personnel`. The command accepts only these two roles; administrators use `create-admin`. It never changes an existing account: an email address that is already registered is rejected. Passwords are entered hidden and stored as bcrypt hashes. To retire an account later, set its status to `inactive` rather than deleting it, so its history stays intact.
+
+### 6. Start the servers
+
+The servers do not start automatically and must be started again after a restart. Open two terminals:
+
+```bash
+# Terminal 1: Laravel API on http://127.0.0.1:8000
+cd backend
+php artisan serve
+
+# Terminal 2: React app on http://localhost:5173
+cd frontend
+npm install
+npm run dev
+```
+
+**AI analysis queue (optional).** Each public concern submission queues an AI analysis job in the `jobs` table. To process them, run a worker in a third terminal:
+
+```bash
+# Terminal 3 (optional): processes queued AI analyses
+cd backend
+php artisan queue:work
+```
+
+No external AI provider is connected yet, so the worker records each analysis as "not configured" and moves the concern to For Review; personnel then classify it manually. Without a worker, concerns stay Submitted and can still be reviewed manually. Event requests use no queue. `php artisan barangayassist:classify-pending` lists submitted concerns that have no analysis; it changes nothing unless `--queue` is given.
+
+Open `http://localhost:5173`. The Vite dev server forwards `/api/*` and `/sanctum/*` to `http://127.0.0.1:8000`, so the browser talks to one address and Sanctum's session cookies work.
+
+To check the API directly, open `http://127.0.0.1:8000/api/health`. The expected response is `{"success":true,"data":{"api":"ok","database":"connected",...}}`.
+
+| URL | Purpose |
+|---|---|
+| http://localhost:5173 | React application |
+| http://127.0.0.1:8000 | Laravel API (`php artisan serve`) |
+| http://localhost/phpmyadmin | Database administration |
+
+## Database workflow
+
+Every database change goes through Laravel migrations:
+
+1. `php artisan make:migration add_example_to_concerns_table`
+2. Define the change in `up()` and how to undo it in `down()`.
+3. `php artisan migrate`
+4. Create or update the Eloquent model in `app/Models`.
+5. For initial data, use `php artisan make:seeder`, write it idempotently (`firstOrCreate` / `updateOrCreate`), and run `php artisan db:seed`.
+6. Verify the change in phpMyAdmin.
+7. If needed, undo the most recent batch with `php artisan migrate:rollback`.
+
+**Never run `migrate:fresh`, `migrate:refresh`, or `db:wipe` on `barangayassist_db`.** These commands delete every table and record.
+
+There are 22 migrations:
+- **17 baseline migrations** (`2026_11_03_100001` to `100017`, one per application table). They recreate the schema on a new database, are skipped where the tables already exist, and are deliberately not reversible, so `migrate:rollback` can never drop tables that hold records.
+- **4 framework migrations:** cache, jobs, sessions (`2026_11_03_100018`), and Sanctum's `personal_access_tokens`.
+- **1 ordinary migration (Phase 7),** `2026_11_05_100001_add_visibility_to_event_request_history`. It adds `is_public` and the `internal_note` decision to `event_request_history`. Its rollback refuses to run while internal notes exist.
+
+See [docs/DATABASE_DOCUMENTATION.md](docs/DATABASE_DOCUMENTATION.md).
+
+## Tests
+
+```bash
+cd backend
+php artisan test          # 338 tests (2026-11-06)
+vendor/bin/pint --test    # code style
+```
+
+Tests run against an in-memory SQLite database (see `phpunit.xml`) and never touch `barangayassist_db`. `tests/TestCase.php` enforces this: a test aborts if the connection is anything else. Every test also gets private disks in a temporary folder that is deleted afterwards, and test logging goes to the `null` channel, so nothing is written to `backend/storage`. Outgoing HTTP requests are blocked (`Http::preventStrayRequests()`), and queued jobs use the database queue on the same in-memory database.
+
+Isolated real-HTTP checks (Git Bash). Each starts a throwaway server with its own SQLite database, uploads folder, cache, and sessions in a temp directory, and fails if `backend/storage` changes:
+
+```bash
+bash backend/tests/Http/isolated-concern-flow.sh         # citizen concerns
+bash backend/tests/Http/isolated-admin-config-flow.sh    # administrative configuration
+bash backend/tests/Http/isolated-ai-review-flow.sh       # AI-assisted review (test-only fake classifier)
+bash backend/tests/Http/isolated-event-request-flow.sh   # event requests
+```
+
+Manual verification scripts for real MySQL (temporary databases only) and real browsers (isolated stacks only) are in `backend/tests/Manual`; see its README. They are not part of the automated suite.
+
+Frontend checks:
+
+```bash
+cd frontend
+npx tsc -p tsconfig.app.json --noEmit
+npm run lint      # oxlint
+npm run build
+```
+
+Results and coverage: [docs/TESTING.md](docs/TESTING.md).
+
+## Environment variables (`backend/.env`)
+
+| Key | Purpose |
+|---|---|
+| `APP_URL`, `FRONTEND_URL` | `http://127.0.0.1:8000` and `http://localhost:5173` |
+| `APP_TIMEZONE` | `Asia/Manila` |
+| `APP_DEBUG` | `true` only on a local development machine |
+| `DB_*` | MySQL connection (`barangayassist_db`) |
+| `SANCTUM_STATEFUL_DOMAINS` | Frontend origins allowed to use cookie authentication |
+| `SESSION_DRIVER` | `database` (the `sessions` table). Ending sessions on deactivation relies on it. |
+| `CACHE_STORE` | `database` (the `cache` and `cache_locks` tables). Rate limits and the event request duplicate lock rely on it. |
+| `QUEUE_CONNECTION` | `database` (the `jobs` table), used by the AI analysis job |
+| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_TIMEOUT_SECONDS` | AI classification service. Leave `AI_PROVIDER` empty: no external provider is connected yet, and external processing needs LGU/DPO approval. `fake` works only for automated tests. The key is read only by Laravel and is never sent to the browser. |
+| `AI_MAX_ATTEMPTS`, `AI_MAX_INPUT_CHARS`, `AI_LOW_CERTAINTY_THRESHOLD` | Attempts per analysis (2), description length sent (5,000), and the confidence below which a suggestion is marked uncertain (0.6) |
+| `UPLOAD_DISK`, `UPLOADS_ROOT` | Private disk for resident files (`uploads`); `UPLOADS_ROOT` overrides its folder, for example for isolated test servers |
+| `UPLOAD_MAX_KB`, `UPLOAD_MAX_DIMENSION` | Maximum concern photo size (5,120 KB) and dimensions (6,000 px) |
+| `CONCERN_SUBMIT_*`, `CONCERN_TRACK_*` | Rate limits for public concern submission and tracking |
+| `EVENT_SUBMIT_*`, `EVENT_TRACK_*`, `EVENT_RESUBMIT_*` | Rate limits for public event request submission, tracking, and updates |
+| `EVENT_MIN_LEAD_DAYS`, `EVENT_MAX_ADVANCE_DAYS`, `EVENT_MAX_ATTENDEES` | Event request date and attendee limits (3, 365, 100,000). **Interim values pending LGU confirmation.** |
+
+`backend/.env` is git-ignored and must never be committed. `backend/.env.example` lists every key with non-secret defaults. `backend/.htaccess` blocks Laragon's Apache from serving any file in the Laravel project.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) | Phase history, decisions, items awaiting LGU confirmation, known issues |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, request flow, code structure, AI abstraction, files, queue |
+| [docs/ROLES_AND_PERMISSIONS.md](docs/ROLES_AND_PERMISSIONS.md) | Roles, capabilities, where rules are enforced, accounts |
+| [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Concern and event request lifecycles, status transitions, configuration |
+| [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) | Every API endpoint, its rules and responses |
+| [docs/DATABASE_DOCUMENTATION.md](docs/DATABASE_DOCUMENTATION.md) | Tables, columns, keys, how each table is used |
+| [docs/ERD.md](docs/ERD.md) | Entity-relationship diagram |
+| [docs/SECURITY.md](docs/SECURITY.md) | Security and privacy controls, known limitations |
+| [docs/TESTING.md](docs/TESTING.md) | Test strategy, how to run, latest results |
+| [backend/tests/Manual/README.md](backend/tests/Manual/README.md) | Manual MySQL and browser verification scripts |

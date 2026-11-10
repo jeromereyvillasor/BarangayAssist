@@ -1,0 +1,16 @@
+# Secrets and local configuration
+# (backend/.gitignore also covers .env, vendor/, and storage/ contents)
+backend/.env
+
+# Leftover empty folder from the Laravel migration, if still present
+backend-laravel/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# Local database backups
+database-backups/

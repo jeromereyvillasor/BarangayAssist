@@ -1,0 +1,128 @@
+# Workflows
+
+The workflows below are those **implemented** in the current code. Where the research document describes something not built yet, it is marked **Not implemented**.
+
+Values and wording marked **[Interim]** are placeholders pending confirmation by the LGU and its Data Protection Officer. They are not official LGU policy.
+
+---
+
+## 1. Citizen concerns
+
+### 1.1 Submission (public, no account)
+1. The resident enters:
+   - **required:** name, Philippine mobile number, barangay (active barangays only), specific location, description (15–5,000 characters);
+   - **optional:** email, one photo (JPG, PNG, or WebP, up to 5 MB and 6,000 px; re-saved without hidden data).
+2. The concern, its first history entry, and the photo are saved in one transaction.
+3. The resident receives a reference number `BA-C-YYYY-XXXXXXXX` (8 random characters).
+4. One AI analysis job is queued after the save commits; the resident never waits for it.
+
+### 1.2 AI-assisted analysis (advisory only)
+- **When:** a queue worker runs the job.
+- **What the classifier receives:** only the description, with phone numbers and email addresses removed, plus the list of active categories.
+- **Current situation:** no external provider is connected, so every live analysis is recorded as **failed / not configured**.
+- **If a category is suggested:** the office and default personnel come from the configured routing rules (barangay-specific rules first); with no rule, no destination is suggested.
+- **The record:** each final outcome is stored once and never edited.
+- **Status change:** a Submitted concern moves to **For Review**, with the public remark "Your concern is now under review." **[Interim wording]**
+
+### 1.3 Human review (Administrator or Authorized Personnel)
+- **When allowed:** while the concern is Submitted or For Review, before it is assigned. Manual review works with or without an AI result.
+- **Category only:** the reviewer confirms a category. The concern stays (or becomes) For Review and the classification can be revised until assignment.
+- **Category, office, and personnel:** also creates the **initial assignment**. The concern becomes **Assigned**, with the public remark "Your concern has been assigned to the responsible office." **[Interim wording]**
+- **Office and personnel rules:** the office must be a configured routing destination for that category and barangay, and the personnel must meet the eligibility rules in `ROLES_AND_PERMISSIONS.md`.
+- **Remarks:** required when the decision differs from a usable AI suggestion.
+- **The record:** each decision adds an internal history entry, and the AI row records who reviewed it and whether the decision matched.
+- **Changed in the meantime:** if the AI suggestion changed, or the concern was already assigned, the review is refused with `409`.
+
+### 1.4 After assignment: Not implemented
+These are **Phase 8, not implemented**:
+- status updates to **In Progress** and **Resolved**;
+- resolution notes;
+- reassignment;
+- reports.
+
+Assigned Personnel can currently view their assigned concerns only.
+
+### 1.5 Tracking (public)
+- **How:** the reference number plus the mobile number used.
+- **Shown:** status, barangay, location, description, the confirmed category and office (once confirmed), and the public history.
+- **Never shown:** contact details, staff names, internal remarks, or AI data.
+
+---
+
+## 2. Barangay event requests
+
+**AI is not used.** Every decision is made and recorded by authorized personnel.
+
+### 2.1 Submission (public, no account)
+
+| Field | Rule |
+|---|---|
+| Barangay | An active barangay |
+| Organizer or requesting group | 2–150 characters |
+| Mobile number | A valid Philippine mobile number (used to track the request) |
+| Email | Optional |
+| Event title | 5–200 characters |
+| Event type | One of the configured types; "Other" requires a 3–80 character description, stored as `Other: …` **[Interim list]** |
+| Purpose and justification | 20–5,000 characters |
+| Proposed date | At least 3 days and at most 365 days from today, Philippine time **[Interim]** |
+| Start time, end time | `HH:MM`; the end time is optional and must be later than the start |
+| Proposed venue | 3–255 characters |
+| Expected participants | Whole number, 1–100,000 **[Interim]** |
+| Supporting documents | Optional, up to 3 files: JPG, PNG, WebP (re-saved) or PDF (refused if it contains scripts, actions, or embedded files), 5 MB each |
+
+**Interim event types:** Community assembly or meeting · Sports or recreational activity · Cultural, religious, or festival activity · Clean-up or environmental activity · Health, education, or outreach activity · Fundraising or livelihood activity · Other.
+
+**What happens on submission:**
+- The request, its first history entry, and its documents are saved together. If any part fails, nothing is kept, including stored files.
+- The requester receives `BA-E-YYYY-XXXXXXXX`.
+- **Submitting does not approve the request,** reserve a venue, or guarantee resources.
+
+**Duplicates:** a request is refused when an open request (Submitted, For Review, or For Revision) already has the same mobile number, date, and title (ignoring case and surrounding spaces). Identical requests sent at the same moment wait for each other through a short database lock, so only one is created.
+
+### 2.2 Status transitions
+
+| Action | Who | From | To | Remarks |
+|---|---|---|---|---|
+| Submit | Requester | — | Submitted | System text |
+| Start review | Staff | Submitted | For Review | Optional |
+| Request more information | Staff | Submitted, For Review | For Revision | **Required**, 10–1,000 characters |
+| Request revision | Staff | Submitted, For Review | For Revision | **Required**, 10–1,000 characters |
+| Update the request | Requester | For Revision | For Review | **Required** response; a change summary is recorded |
+| Approve | Staff | Submitted, For Review | **Approved** (final) | Optional conditions |
+| Reject | Staff | Submitted, For Review, For Revision | **Rejected** (final) | **Required** reason |
+| Internal note | Staff | any status | unchanged | Required; **never shown to the requester** |
+
+- **Refused actions:** anything not in this table returns `409`. Approved and Rejected cannot be changed. Approving directly from For Revision is not allowed.
+- **Changed in the meantime:** each staff decision carries the newest history entry the reviewer saw. If the request changed in the meantime, the decision is refused with `409` and the reviewer reloads.
+- **Reviewer identity:** every decision records the reviewer. The requester sees the decision and its remarks, but **not the reviewer's name**.
+
+### 2.3 Requester update (For Revision)
+- **Verification:** reference number plus mobile number, as for tracking.
+- **What can change:**
+  - title, type, purpose, date, times, venue, expected participants;
+  - email (a blank field keeps the stored email);
+  - documents can be added, up to 3 in total.
+- **What cannot change:** barangay, organizer, and mobile number.
+- **Rules:** the date limits apply only if the date changes. The duplicate rule applies if the title or date changes.
+- **The record:** a public "Updated by the requester" entry with the response and a change summary. Purpose and email are recorded only as "updated", not their content.
+
+### 2.4 Staff review (Administrator or Authorized Personnel)
+- **List:** filters for status, "awaiting decision", barangay, reference or title search, and date range.
+- **Detail:** organizer contact details, documents, the full history (each entry marked "Visible to requester" or "Internal"), and other requests on the same date. The same-date list is **for information only and never decides a request**.
+- **Documents:** images open in a new tab; PDFs are always downloaded.
+- **Not implemented:** email or SMS notifications. Requesters check the tracking page.
+
+### 2.5 Tracking (public)
+- **Shown:** status with a plain explanation, request details, document names (no download links), the revision request when For Revision, and the public timeline of decisions and remarks.
+- **Never shown:** contact details, reviewer identities, internal notes, internal IDs, or file paths.
+
+---
+
+## 3. Administrative configuration (Administrator)
+- **Barangays and concern categories:** add, rename, activate, or deactivate.
+- **Offices:** municipal or barangay level.
+- **Staff accounts:** Authorized and Assigned Personnel only.
+- **Personnel:** link an active staff account to an active office.
+- **Routing destinations:** a category to an office for one barangay or all barangays, optionally with default personnel. Includes coverage and preview views.
+
+**No delete endpoints:** records are deactivated so historical submissions stay valid. **No real offices, personnel, or routing rules are seeded**; the LGU must provide them. The 36 barangays and 5 categories in the seed must be verified by the LGU.
