@@ -16,7 +16,7 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 8 | Status management and summary reports | Pending |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
-After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-06, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
+After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-07, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
 
 ## Backend migration: native PHP to Laravel (2026-11-03)
 
@@ -86,7 +86,7 @@ Each checkpoint was developed on its own branch and merged into `main` through a
   - pagination, invalid, array, repeated, unknown, and conflicting parameters.
 - **No changes to:** the schema, indexes, permissions, sorting, or the filters available on each list.
 
-**CP-06 — API sorting** (this checkpoint)
+**CP-06 — API sorting** (commit `d76dccd`, pull request #6, 2026-11-11)
 - **Stable order:** offices and staff accounts now end their default order with the primary key, because names can repeat and pages could otherwise overlap or skip rows. So do the admin office and user lookups and the event request detail's "same date" list.
 - **A `sort` parameter on the six paginated lists:**
   - up to two allow-listed fields, with `-` for descending;
@@ -97,6 +97,13 @@ Each checkpoint was developed on its own branch and merged into `main` through a
 - **Statuses in workflow order:** the concern and event request statuses sort in workflow order through a `CASE` over the model's status constants. MySQL already sorts an `ENUM` by its declared order, but SQLite would sort it alphabetically.
 - **Not sortable:** categories and barangays, which are not paginated, still ignore `sort`.
 - **No changes to:** the frontend, the schema, indexes, or permissions.
+
+**CP-07 — focused security hardening** (this checkpoint). It follows a read-only audit that found no critical, high, or medium issues.
+- **Per-account sign-in limit:** 10 failed attempts per normalized email from any IP within 15 minutes, in addition to the existing limits. It counts unregistered addresses too, so it reveals nothing, and a successful sign-in clears it. It uses the existing rate limiter and cache; no new table.
+- **New tests:** a former assignee loses access after reassignment; the staff list responses expose only their allow-listed fields.
+- **Deployment documentation:** `SESSION_SECURE_COOKIE` in `.env.example` (left empty for local development); trusted proxies, HTTPS, and security headers in `docs/SECURITY.md`.
+- **Pending privacy decision:** Assigned Personnel see the resident's contact details for concerns currently assigned to them. This is recorded in `docs/ROLES_AND_PERMISSIONS.md` as pending LGU/DPO confirmation under RA 10173.
+- **No changes to:** authorization rules, the schema, or the frontend.
 
 ## Phase 7 — barangay event request management (2026-11-05 to 2026-11-06)
 
@@ -528,6 +535,7 @@ The paths below are recorded as they were introduced. Since CP-03 every endpoint
   - staff, administrators and authorized personnel only: `GET /api/staff/event-requests`, `GET /api/staff/event-requests/{eventRequest}`, `POST /api/staff/event-requests/{eventRequest}/decision`, `POST /api/staff/event-requests/{eventRequest}/notes`, `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`;
   - new `409` responses: a decision based on an outdated view, a disallowed status transition, an update outside For Revision, and a busy duplicate lock.
 - In total, `routes/api.php` defines 47 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
+- CP-07: sign-in answers `429` after 10 failed attempts for one account from any IP within 15 minutes.
 - CP-06: `sort` on the concern, event request, office, user, personnel, and routing destination lists; stable primary-key tie-breakers on every paginated list.
 - CP-05: `GET /api/v1/staff/concerns` accepts `date_from` / `date_to` (the older `from` / `to` remain); `GET /api/v1/admin/routing-destinations` applies `search`; the awaiting flags accept `true` / `false`.
 - CP-03: the same 47 endpoints under `/api/v1`, and under the deprecated `/api` alias with `Deprecation` and `Link` headers. CP-01: `GET /api/v1/health` answers `503` with the standard failure envelope when the database is unreachable.

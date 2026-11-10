@@ -25,6 +25,7 @@ The roles come from the research document. Which LGU and barangay personnel rece
 | Staff dashboard | — | ✓ (all counts, configuration readiness, AI service status) | ✓ (all concern and event request counts) | ✓ (only their assigned concerns) |
 | View the concern list and details | — | ✓ all | ✓ all | ✓ only concerns currently assigned to them |
 | Download concern photos | — | ✓ | ✓ | ✓ only for their assigned concerns |
+| See the resident's name, mobile number, and email on a concern | — | ✓ | ✓ | ✓ only for concerns currently assigned to them (**pending LGU/DPO confirmation**, see below) |
 | See the AI suggestion on a concern | — | ✓ (with provider and unavailable reason) | ✓ (same) | ✓ read-only, without provider or reason |
 | Confirm a classification and make the initial assignment | — | ✓ | ✓ | — |
 | Request another AI analysis | — | ✓ | ✓ | — |
@@ -77,3 +78,8 @@ Residents and organizers never sign in. They prove a submission is theirs with *
 - Repeated failures lock that reference temporarily.
 
 The public views never show contact details, staff names, internal remarks or notes, or AI data. See `SECURITY.md`.
+
+**Pending privacy decision: resident contact details for Assigned Personnel.**
+- **Current behaviour:** Assigned Personnel can see the resident's name, mobile number, and email on a concern while it is **currently** assigned to them (`StaffConcernDetailResource`). They lose this access when the concern is reassigned. The staff concern list never includes contact details.
+- **Status:** this is a project-owner interim position based on the likely need to contact the resident to resolve the concern. **It is not an approved final policy.**
+- **Open question:** under the Data Privacy Act of 2012 (RA 10173), the LGU and its Data Protection Officer must confirm whether Assigned Personnel need all three details (proportionality and data minimisation), or whether access should be narrowed, for example to the name and mobile number only.
