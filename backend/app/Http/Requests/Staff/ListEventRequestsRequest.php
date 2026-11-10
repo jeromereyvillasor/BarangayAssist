@@ -8,9 +8,16 @@ use Illuminate\Validation\Rule;
 
 class ListEventRequestsRequest extends FormRequest
 {
+    use NormalizesBooleanQuery;
+
     public function authorize(): bool
     {
         return $this->user()->can('viewAny', EventRequest::class);
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizeBooleanQuery(['awaiting_decision']);
     }
 
     /** @return array<string, array<int, mixed>> */

@@ -19,7 +19,7 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-11): 413 tests, 4,669 assertions, all passing. Pint passes.**
+**Latest result (2026-11-11): 454 tests, 4,993 assertions, all passing. Pint passes.**
 
 Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` covers the deprecated `/api` alias:
 - route parity (47 routes under each prefix, with the same methods, actions, and middleware);
@@ -37,6 +37,24 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
 | AI-assisted classification, review, initial assignment (Phase 6) | `tests/Feature/Review` | 42 | 410 |
 | Event requests (Phase 7) | `tests/Feature/EventRequests` | 99 | 672 |
 | Model factories | `tests/Feature/Factories` | 45 | 1,158 |
+| List filtering and query counts | `tests/Feature/Filtering` | 41 | 324 |
+
+**List filtering (`tests/Feature/Filtering`):**
+- `ListFilteringTest`:
+  - Assigned Personnel scope combined with every concern filter (status, barangay, search, the awaiting flag, both date names), including `meta.total`;
+  - the concern date names and their aliases, conflicting aliases, inclusive end dates for concerns and event requests;
+  - boolean query values;
+  - routing destination search and filters, and the admin category and barangay lists;
+  - pagination metadata, a page past the end, and refused out-of-range or array values;
+  - repeated, unknown, and conflicting parameters.
+- `ListQueryCountTest`: each of the eight list endpoints is requested with 3 and then 15 records whose relations are filled in. The number of database queries must be the same both times, so a relation loaded once per row (an N+1 query) fails the test. The test compares the two counts rather than fixing an exact number.
+- **Mutation check (2026-11-11):** each guarded behaviour was broken on purpose, one at a time, and the matching tests failed every time:
+  - the routing search;
+  - the assignee scope;
+  - the new date names and the alias conflict rule;
+  - the end-date comparison (a plain `<=` misses the last day on SQLite, where dates carry `00:00:00`);
+  - the `true`/`false` handling;
+  - two eager loads.
 
 **Event request coverage includes:**
 - the migration (on SQLite);

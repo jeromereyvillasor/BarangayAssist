@@ -149,7 +149,8 @@ export interface StaffConcernFilters {
   awaiting_review?: string
   barangay_id?: string
   search?: string
-  from?: string
-  to?: string
+  /** Submission date range (inclusive), YYYY-MM-DD. */
+  date_from?: string
+  date_to?: string
   page?: number
 }

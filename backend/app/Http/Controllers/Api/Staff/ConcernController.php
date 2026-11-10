@@ -23,6 +23,7 @@ class ConcernController extends Controller
     {
         Gate::authorize('viewAny', Concern::class);
         $filters = $request->validated();
+        [$from, $to] = $request->submittedBetween();
 
         $concerns = Concern::query()
             ->visibleTo($request->user())
@@ -37,8 +38,9 @@ class ConcernController extends Controller
             ->when($filters['awaiting_review'] ?? false, fn ($q) => $q->whereIn('status', ConcernClassificationService::ANALYSABLE_STATUSES))
             ->when($filters['barangay_id'] ?? null, fn ($q, $id) => $q->where('barangay_id', $id))
             ->when($filters['search'] ?? null, fn ($q, $search) => $q->where('reference_no', 'like', '%'.addcslashes(ReferenceNumberService::normalize($search), '%_\\').'%'))
-            ->when($filters['from'] ?? null, fn ($q, $from) => $q->where('submitted_at', '>=', $from.' 00:00:00'))
-            ->when($filters['to'] ?? null, fn ($q, $to) => $q->where('submitted_at', '<=', $to.' 23:59:59'))
+            // Inclusive submission-date range (date_from/date_to, or the older from/to).
+            ->when($from, fn ($q) => $q->where('submitted_at', '>=', $from.' 00:00:00'))
+            ->when($to, fn ($q) => $q->where('submitted_at', '<=', $to.' 23:59:59'))
             ->orderByDesc('submitted_at')
             ->orderByDesc('concern_id')
             ->paginate($filters['per_page'] ?? 15)

@@ -16,7 +16,11 @@ import type { ConcernStatus } from '../../../types/staff'
 import { formatDateTime } from '../../../utils/format'
 import { concernStatusLabels, concernStatusTones } from '../../../utils/labels'
 
-const FILTER_KEYS = ['status', 'barangay_id', 'search', 'from', 'to', 'awaiting_review'] as const
+const FILTER_KEYS = ['status', 'barangay_id', 'search', 'date_from', 'date_to', 'awaiting_review'] as const
+type FilterKey = (typeof FILTER_KEYS)[number]
+
+// Older bookmarked URLs used "from" and "to" for the submission date; still read them.
+const LEGACY_KEYS: Partial<Record<FilterKey, string>> = { date_from: 'from', date_to: 'to' }
 
 const columns: Column<StaffConcernListItem>[] = [
   { key: 'ref', header: 'Reference No.', render: (c) => <span className="font-mono text-[13px] font-medium whitespace-nowrap">{c.reference_no}</span> },
@@ -69,20 +73,25 @@ export function ConcernListPage() {
   // Includes inactive barangays, so concerns submitted before a barangay was deactivated stay filterable.
   const barangays = useAsync(staffService.barangays)
 
+  const read = (key: FilterKey): string => {
+    const legacy = LEGACY_KEYS[key]
+    return params.get(key) ?? (legacy ? params.get(legacy) : null) ?? ''
+  }
+
   const filters: StaffConcernFilters = {
-    status: (params.get('status') ?? '') as ConcernStatus | '',
-    barangay_id: params.get('barangay_id') ?? '',
-    search: params.get('search') ?? '',
-    from: params.get('from') ?? '',
-    to: params.get('to') ?? '',
-    awaiting_review: params.get('awaiting_review') ?? '',
+    status: read('status') as ConcernStatus | '',
+    barangay_id: read('barangay_id'),
+    search: read('search'),
+    date_from: read('date_from'),
+    date_to: read('date_to'),
+    awaiting_review: read('awaiting_review'),
     page: Number(params.get('page') ?? '1') || 1,
   }
   const query = params.toString()
   const { data, error, loading, reload } = useAsync(() => concernService.list(filters), [query])
 
   // Draft filter values; applied to the URL on submit so the list is shareable and survives reloads.
-  const [draft, setDraft] = useState(() => Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? ''])) as Record<(typeof FILTER_KEYS)[number], string>)
+  const [draft, setDraft] = useState(() => Object.fromEntries(FILTER_KEYS.map((k) => [k, read(k)])) as Record<FilterKey, string>)
 
   function apply(e: FormEvent) {
     e.preventDefault()
@@ -92,7 +101,7 @@ export function ConcernListPage() {
   }
 
   function clearFilters() {
-    setDraft({ status: '', barangay_id: '', search: '', from: '', to: '', awaiting_review: '' })
+    setDraft({ status: '', barangay_id: '', search: '', date_from: '', date_to: '', awaiting_review: '' })
     setParams(new URLSearchParams())
   }
 
@@ -102,7 +111,7 @@ export function ConcernListPage() {
     setParams(next)
   }
 
-  const hasFilters = FILTER_KEYS.some((k) => params.get(k))
+  const hasFilters = FILTER_KEYS.some((k) => read(k))
   const meta = data?.meta
 
   return (
@@ -147,10 +156,10 @@ export function ConcernListPage() {
           )}
         </Field>
         <Field label="From" showOptional={false}>
-          {(p) => <Input {...p} type="date" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />}
+          {(p) => <Input {...p} type="date" value={draft.date_from} onChange={(e) => setDraft({ ...draft, date_from: e.target.value })} />}
         </Field>
         <Field label="To" showOptional={false}>
-          {(p) => <Input {...p} type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />}
+          {(p) => <Input {...p} type="date" value={draft.date_to} onChange={(e) => setDraft({ ...draft, date_to: e.target.value })} />}
         </Field>
         {!assignedOnly && (
           <label className="flex items-center gap-2 text-sm sm:col-span-2 lg:order-last lg:col-span-6">

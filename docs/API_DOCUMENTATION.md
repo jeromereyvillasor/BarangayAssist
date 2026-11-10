@@ -125,6 +125,37 @@ Every `/api` endpoint returns JSON, with two exceptions: the attachment download
 | 500 | Unexpected error. Details are written to `storage/logs/laravel.log`; they are added to the message only when `APP_ENV=local` and `APP_DEBUG=true`. |
 | 503 | The database is unavailable (health check), or the application is in maintenance mode |
 
+## List filters and pagination
+
+These rules apply to every list endpoint below.
+
+- **Filters combine with AND.** Each filter narrows the result.
+- **Access scope comes first.** For example, Assigned Personnel see only the concerns currently assigned to them, so no filter can show anything outside a user's own access. `meta.total` counts only what the user may see.
+- **Empty values are ignored** (`?status=`), and so are **unknown parameters** (for example `sort` or `category_id` on the concern list). Nothing in the response says that a parameter was ignored.
+- **Conflicting filters** return an empty list (`200`), not an error. For example, `status=assigned&awaiting_review=1` matches nothing.
+- **Array values** (`status[]=…`) are refused with `422`. A **repeated parameter** (`status=a&status=b`) uses its last value, as PHP reads query strings.
+- **Boolean flags** (`awaiting_review`, `awaiting_decision`) accept `1`, `0`, `true`, and `false` (any letter case). Any other value is `422`.
+- **Dates** are `YYYY-MM-DD` and inclusive at both ends. The end date must not be before the start date (`422`).
+- **Text search** escapes `%` and `_`, so they match literally. Searches ignore letter case.
+- **Pagination:**
+  - `page` is 1 or more;
+  - a page past the last one returns an empty `data` list with `meta`;
+  - `links` keep the filters;
+  - `per_page` outside its range is `422`.
+
+| List | Filters | Page size |
+|---|---|---|
+| `GET /api/v1/staff/concerns` | `status`, `awaiting_review`, `barangay_id`, `search` (reference number, up to 40 characters), `date_from` / `date_to` (submission date; `from` / `to` still accepted) | 5–50, default 15 |
+| `GET /api/v1/staff/event-requests` | `status`, `awaiting_decision`, `barangay_id`, `search` (reference number or title, up to 200), `date_from` / `date_to` (proposed date) | 5–50, default 15 |
+| `GET /api/v1/admin/offices` | `status`, `search` (office name), `barangay` (`municipal` or an ID) | 5–100, default 25 |
+| `GET /api/v1/admin/users` | `status` (`active`, `inactive`, `locked`), `search` (name or email), `role` | 5–100, default 25 |
+| `GET /api/v1/admin/personnel` | `status`, `search` (position, name, or email), `office_id` | 5–100, default 25 |
+| `GET /api/v1/admin/routing-destinations` | `status`, `search` (category or office name), `category_id`, `office_id`, `barangay` (`all` or an ID) | 5–100, default 25 |
+| `GET /api/v1/admin/categories` | `status`, `search` (category name) | Not paginated |
+| `GET /api/v1/admin/barangays` | `status`, `search` (barangay name) | Not paginated |
+
+Admin `search` values are up to 100 characters. On the two lists that are not paginated, valid `page` and `per_page` values are accepted but have no effect; out-of-range values return HTTP 422.
+
 ## Endpoints
 
 ### System
@@ -328,10 +359,11 @@ Paginated list, newest first. Contact details are not included.
 | Parameter | Rule |
 |---|---|
 | `status` | one of the five concern statuses |
-| `awaiting_review` | boolean; `1` limits the list to `submitted` and `for_review` concerns |
-| `barangay_id` | an existing barangay |
-| `search` | part of a reference number |
-| `from`, `to` | `Y-m-d`, the **submission** date (`submitted_at`, Asia/Manila); `to` must not be before `from`. The event request list names its date filters `date_from` / `date_to` and applies them to the proposed date. |
+| `awaiting_review` | `1` or `true` limits the list to `submitted` and `for_review` concerns; `0` or `false` applies no limit |
+| `barangay_id` | an existing barangay (inactive ones included) |
+| `search` | part of a reference number, up to 40 characters |
+| `date_from`, `date_to` | `YYYY-MM-DD`, the **submission** date (`submitted_at`, Asia/Manila), inclusive; `date_to` must not be before `date_from` |
+| `from`, `to` | Older names for `date_from` and `date_to`, still accepted. Sending an older name and its new name together is allowed only with the same value; different values are `422`. |
 | `per_page` | 5–50 (default 15) |
 | `page` | page number |
 
@@ -422,11 +454,12 @@ Paginated list, newest submission first. Contact details are not included.
 | Parameter | Rule |
 |---|---|
 | `status` | One of `submitted`, `for_review`, `for_revision`, `approved`, `rejected` |
-| `awaiting_decision` | Boolean; `1` limits the list to Submitted, For Review, and For Revision |
+| `awaiting_decision` | `1` or `true` limits the list to Submitted, For Review, and For Revision; `0` or `false` applies no limit |
 | `barangay_id` | An existing barangay |
-| `search` | Part of a reference number, or of the title (ignoring case) |
-| `date_from`, `date_to` | `YYYY-MM-DD` (proposed date); `date_to` not before `date_from` |
+| `search` | Part of a reference number, or of the title (ignoring case), up to 200 characters |
+| `date_from`, `date_to` | `YYYY-MM-DD`, the **proposed** date, inclusive; `date_to` not before `date_from` |
 | `per_page` | 5–50 (default 15) |
+| `page` | Page number |
 
 **Each item:** `event_request_id`, `reference_no`, `event_title`, `event_type`, `organizer_name`, `barangay`, `proposed_date`, `proposed_start_time`, `status`, `last_decision` (the latest public entry), `document_count`, `submitted_at`.
 
@@ -562,9 +595,9 @@ Every endpoint below requires a Sanctum session, an active account, and the **`a
 - Other roles get `403`; signed-out requests get the JSON `401`.
 - `POST` and `PATCH` need the CSRF header.
 - **There are no delete endpoints.** Records are deactivated with `PATCH {"status": "inactive"}` (accounts use `account_status`), which keeps history intact.
-- **Paginated lists** (`offices`, `users`, `personnel`, `routing-destinations`) accept `search`, `status`, `page`, and `per_page` (5–100, default 25), and return `data`, `links`, and `meta`.
+- **Paginated lists** (`offices`, `users`, `personnel`, `routing-destinations`) accept `search`, `status`, `page`, and `per_page` (5–100, default 25), and return `data`, `links`, and `meta`. What `search` matches on each list is shown in "List filters and pagination".
 - **`status` filter values per list:** `users` accepts `active`, `inactive`, or `locked`; every other list accepts only `active` or `inactive`. Any other value is a `422`.
-- **`categories` and `barangays`** return every matching record without pagination.
+- **`categories` and `barangays`** return every matching record without pagination. Valid `page` and `per_page` values are accepted but have no effect; out-of-range values return HTTP 422.
 
 #### `GET /api/v1/admin/lookups`
 Options for the configuration forms: `roles` (with `assignable`, true only for `authorized_personnel` and `assigned_personnel`), `barangays`, `categories`, `offices`, `staff_accounts`, and `personnel`. Every record includes its status. The response never includes password data.
@@ -612,7 +645,7 @@ Options for the configuration forms: `roles` (with `assignable`, true only for `
 | `status` | `active` or `inactive` |
 
 - **Uniqueness:** one rule per category, office, and barangay scope, including the every-barangay case that MySQL's unique index does not cover.
-- **List filters:** `category_id`, `office_id`, `barangay` (`all` or a barangay ID).
+- **List filters:** `category_id`, `office_id`, `barangay` (`all` or a barangay ID), and `search`, which matches the category name or the office name.
 - **Response:** includes `scope`, `barangay.status`, `usable`, and `default_personnel.usable`. A rule is `usable` when the rule, its category, and its office are active and, for a barangay-scoped rule, its barangay is active. Municipality-wide rules have no barangay and are not affected by barangay status.
 
 #### `GET /api/v1/admin/routing-destinations/coverage`
