@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Database\Factories\PersonnelFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,6 +15,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['user_id', 'office_id', 'position', 'status'])]
 class Personnel extends Model
 {
+    /** @use HasFactory<PersonnelFactory> */
+    use HasFactory;
+
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {

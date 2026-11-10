@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use Database\Factories\ConcernFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,6 +27,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Hidden(['contact_number', 'contact_email'])]
 class Concern extends Model
 {
+    /** @use HasFactory<ConcernFactory> */
+    use HasFactory;
+
     public const CREATED_AT = 'submitted_at';
 
     public const STATUSES = ['submitted', 'for_review', 'assigned', 'in_progress', 'resolved'];

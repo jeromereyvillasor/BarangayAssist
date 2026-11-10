@@ -19,7 +19,7 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-10): 354 tests, 2,869 assertions, all passing. Pint passes.**
+**Latest result (2026-11-10): 399 tests, 4,027 assertions, all passing. Pint passes.**
 
 | Area | Folder | Tests | Assertions |
 |---|---|---|---|
@@ -29,6 +29,7 @@ vendor/bin/pint --test        # code style
 | Citizen concerns: submission, tracking, staff access (Phase 4) | `tests/Feature/Concerns` | 57 | 369 |
 | AI-assisted classification, review, initial assignment (Phase 6) | `tests/Feature/Review` | 42 | 410 |
 | Event requests (Phase 7) | `tests/Feature/EventRequests` | 99 | 672 |
+| Model factories | `tests/Feature/Factories` | 45 | 1,158 |
 
 **Event request coverage includes:**
 - the migration (on SQLite);
@@ -41,6 +42,37 @@ vendor/bin/pint --test        # code style
 - every allowed and refused status transition;
 - stale views, internal-note privacy, and a full workflow run.
 
+**Model factories (`backend/database/factories`).** Test-only factories create records directly, without going through the public forms:
+
+| Factory | Default record | States |
+|---|---|---|
+| `UserFactory` | Active Authorized Personnel account with a random password | `role($roleKey)` |
+| `OfficeFactory` | Active municipal office named "Test Office …" | `inBarangay($barangay)`, `inactive()` |
+| `PersonnelFactory` | Assigned Personnel account in a new test office | `inOffice($office)`, `inactive()` |
+| `ConcernFactory` | Submitted concern with the initial public history entry | `forReview($reviewer, $category)`, `assigned($personnel, $reviewer)` |
+| `EventRequestFactory` | Submitted event request with the initial public history entry | `underReview()`, `forRevision()`, `approved()`, `rejected()` (each takes an optional reviewer and remarks), `otherType($description)` |
+
+- **Same records as the real workflow:**
+  - reference numbers come from `ReferenceNumberService`, and mobile numbers are stored normalized;
+  - event types and times follow the configuration, and proposed dates always fall within `EventRequestRules::earliestDate()` and `latestDate()`, the limits the public form validates. If `min_lead_days` is greater than `max_advance_days`, no valid date exists and the factory stops with an error instead of creating one;
+  - each state writes the same fields and public history entries as `ConcernReviewService` and `EventRequestDecisionService`.
+  - `tests/Feature/Factories` checks that factory data passes the real submission rules and works with tracking and the staff API.
+- **Only valid workflow actors:**
+  - Reviewers default to a new active Authorized Personnel account.
+  - A supplied reviewer must be an active Administrator or Authorized Personnel account, the roles the policies allow; anyone else is refused with an error, and their role is never changed.
+  - `assigned()` refuses personnel that `RoutingConfigurationService::assignmentProblem()` rejects.
+  - `assigned()` makes sure the assignee's office is a usable routing destination for the concern's category and barangay.
+    - When no rule applies, it creates one scoped to the barangay.
+    - A rule that applies but is not usable, either municipality-wide (`barangay_id` empty) or for that barangay, is never changed or worked around; the factory stops instead.
+    - A barangay office from another barangay is refused, as the administrator form does.
+- **Atomic creation:**
+  - `ConcernFactory` and `EventRequestFactory` run `create()` in a database transaction, which becomes a savepoint inside a test's own transaction. If a state refuses after the record was inserted (for example `assigned()` meeting an unusable routing rule), the record, its history, reviewer, personnel, routing rule, and assignment are all rolled back.
+  - `count(n)->create()` is all-or-nothing.
+  - **Limitations:** `createMany([...])` creates each record in its own transaction, so earlier records in the list are kept. `make()` is not covered: like any Laravel factory, it still creates related accounts such as the default reviewer. Use `create()` for workflow states.
+- **Reference data:** the factories need the barangays, categories, and roles from `DatabaseSeeder`. Without them they stop with an explanatory error.
+- **Not covered:** there are no In Progress or Resolved concern states, because Phase 8 has not defined how a concern reaches them.
+- **When to use them:** tests of submission, validation and the duplicate rules still go through the public endpoints. Factories are for tests that need records already in a given state, or many records.
+
 ## 2. Frontend checks
 
 ```bash
@@ -50,7 +82,7 @@ npx oxlint                              # lint
 npm run build                           # production build
 ```
 
-Latest result (2026-11-06): TypeScript passes, oxlint exits 0, and the build succeeds.
+Latest result (2026-11-10): TypeScript passes, oxlint exits 0, and the build succeeds.
 
 ## 3. Isolated HTTP scripts (`backend/tests/Http`)
 
