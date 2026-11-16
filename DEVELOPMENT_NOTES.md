@@ -13,10 +13,12 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Complete** (2026-11-04, commit `087a6ad`). Administrator-only API and pages; no schema changes. |
 | 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Complete** (2026-11-05, commit `d37ade3`). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
 | 7 | Event request management | **Complete** (2026-11-05 to 2026-11-06, commit `9c74b80`; checkpoints CP0–CP4 plus the CP4 corrective fix; documentation in CP5). Public submission with documents, tracking, requester updates, staff review and decisions, internal notes, and duplicate protection. One additive migration, applied to `barangayassist_db` on 2026-11-05. AI is not used. |
-| 8 | Status management and summary reports | Pending |
+| 8 | Status management and summary reports | Pending. Requirements drafted on 2026-11-17 in `docs/REQUIREMENTS_SPECIFICATION.md`; some decisions confirmed, others pending approval. Not implemented. |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
 After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-07, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
+
+**Next stage (2026-11-17):** the requirements for the concern status lifecycle, municipality-wide automatic routing, hybrid personnel assignment, dashboards, Event Suggestions (with the Deferred status), and the AI provider adapter are consolidated in `docs/REQUIREMENTS_SPECIFICATION.md`. Every item there is labelled CONFIRMED, PROPOSED, or PENDING APPROVAL. On 2026-11-17 the project owner confirmed decisions D5, D6, D7, D9, D11, D12, D16, and D17 (section 17.1). Migrations M1 (Deferred), M2 (one current assignment per concern), and M3 (configuration audit log) are approved in principle only: each still needs review, temporary-MySQL testing, and separate approval before it is applied to `barangayassist_db`. The remaining decisions are listed in section 17.2. Nothing in it is implemented yet.
 
 ## Backend migration: native PHP to Laravel (2026-11-03)
 
