@@ -37,10 +37,18 @@ Values and wording marked **[Interim]** are placeholders pending confirmation by
 These are **Phase 8, not implemented**:
 - status updates to **In Progress** and **Resolved**;
 - resolution notes;
-- reassignment;
+- reassignment (out of scope for this release, decision D12);
 - reports.
 
 Assigned Personnel can currently view their assigned concerns only.
+
+**Planned (not implemented):** `REQUIREMENTS_SPECIFICATION.md` specifies the next stage. The decisions confirmed on 2026-11-17 are:
+- only the current assignee will move a concern from Assigned to In Progress to Resolved;
+- the resolution remark will be shown to the resident, and an optional internal note stays private;
+- reopening and reassignment are out of scope for this release;
+- routing will use municipality-wide rules only, without deleting existing barangay-specific rules.
+
+Automatic assignment, dashboards, Event Suggestions, and the Deferred status are also specified there. Items marked PROPOSED or PENDING APPROVAL in that document are not decided yet. Until they are built, this document describes the current behaviour.
 
 ### 1.5 Tracking (public)
 - **How:** the reference number plus the mobile number used.
