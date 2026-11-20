@@ -13,12 +13,26 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Complete** (2026-11-04, commit `087a6ad`). Administrator-only API and pages; no schema changes. |
 | 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Complete** (2026-11-05, commit `d37ade3`). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
 | 7 | Event request management | **Complete** (2026-11-05 to 2026-11-06, commit `9c74b80`; checkpoints CP0–CP4 plus the CP4 corrective fix; documentation in CP5). Public submission with documents, tracking, requester updates, staff review and decisions, internal notes, and duplicate protection. One additive migration, applied to `barangayassist_db` on 2026-11-05. AI is not used. |
-| 8 | Status management and summary reports | Pending. Requirements drafted on 2026-11-17 in `docs/REQUIREMENTS_SPECIFICATION.md`; some decisions confirmed, others pending approval. Not implemented. |
+| 8 | Status management and summary reports | **In progress.** Requirements in `docs/REQUIREMENTS_SPECIFICATION.md` (2026-11-17). Part 1, the concern status lifecycle, is implemented on `feature/concern-status-lifecycle` (see below). Routing, automatic assignment, dashboards, and reports are not implemented yet. |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
 After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-07, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
 
 **Next stage (2026-11-17):** the requirements for the concern status lifecycle, municipality-wide automatic routing, hybrid personnel assignment, dashboards, Event Suggestions (with the Deferred status), and the AI provider adapter are consolidated in `docs/REQUIREMENTS_SPECIFICATION.md`. Every item there is labelled CONFIRMED, PROPOSED, or PENDING APPROVAL. On 2026-11-17 the project owner confirmed decisions D5, D6, D7, D9, D11, D12, D16, and D17 (section 17.1). Migrations M1 (Deferred), M2 (one current assignment per concern), and M3 (configuration audit log) are approved in principle only: each still needs review, temporary-MySQL testing, and separate approval before it is applied to `barangayassist_db`. The remaining decisions are listed in section 17.2. Nothing in it is implemented yet.
+
+## Phase 8, part 1 — concern status lifecycle (2026-11-17)
+
+Branch `feature/concern-status-lifecycle`, from `main` at `4adc7df`. It implements section 7 of `docs/REQUIREMENTS_SPECIFICATION.md` with the decisions confirmed on 2026-11-17 (D5, D6, D7) and the approved plan.
+- **Endpoint:** `POST /api/v1/staff/concerns/{concern}/status` moves a concern Assigned → In Progress → Resolved, one step at a time (`ConcernStatusService`).
+- **Who:** only the current assignee, with an active account, an assignable role, and an active office membership (`ConcernPolicy::updateStatus`). Administrators and Authorized Personnel who are not the assignee, former assignees, and inactive memberships get `403`.
+- **Visibility:** the resolution remark is public (`is_resolution = 1`); the optional internal note is a separate private entry. The in-progress public remark uses interim wording (D19 pending).
+- **Integrity:** one transaction; the concern row is locked, then the assignee's account row, and the assignee check is repeated under the lock; a stale `expected_status`, a skipped or backward step, and any change after Resolved give `409`; deadlocks are retried.
+- **Concern detail:** `permissions.can_start_work` and `permissions.can_resolve` (ST-10, using the existing `permissions` object).
+- **Frontend:** a "Progress" section on the staff concern page, shown only to the assignee, with confirmation dialogs. Public tracking needed no change: it already shows these statuses and marks the resolution entry.
+- **Factories:** `ConcernFactory::inProgress()` and `resolved()`.
+- **No changes to:** the schema (no migration), the review and assignment rules, or the public tracking response.
+- **Verification:** 621 tests and 5,793 assertions; mutation check 13 of 13; HTTP scripts 215 of 215; Phase 6 browser check 32 of 32 including the new actions. The route-parity count moved from 47 to 48 routes per prefix.
+- **Not covered here:** `ConcernPolicy::view` still does not check that the membership is active (SEC-3, branch `feature/assignment-integrity`), and row locking is not yet exercised on real MySQL for this endpoint.
 
 ## Backend migration: native PHP to Laravel (2026-11-03)
 
@@ -69,7 +83,7 @@ Each checkpoint was developed on its own branch and merged into `main` through a
   - `Link: </api/v1/...>; rel="successor-version"`.
 - No removal date has been approved, so no `Sunset` header is sent. The prefix and the date are defined in `App\Support\ApiVersion`.
 - The React client, the attachment URLs, the PHPUnit tests (307 URLs), and the HTTP scripts (139 URLs) use `/api/v1`.
-- `tests/Feature/ApiVersioningTest.php` covers route parity (47 routes under each prefix), the headers, Sanctum through v1, shared rate limits, attachments, and unknown versions.
+- `tests/Feature/ApiVersioningTest.php` covers route parity (47 routes under each prefix at CP-03; 48 since the Phase 8 status endpoint), the headers, Sanctum through v1, shared rate limits, attachments, and unknown versions.
 
 **CP-04 — API documentation and developer experience** (commit `bf166c8`, pull request #4, 2026-11-11)
 - **`composer setup` is now non-destructive.** It no longer runs `php artisan migrate --force` or frontend npm commands, and it generates `APP_KEY` only when `.env` has none.
@@ -100,7 +114,7 @@ Each checkpoint was developed on its own branch and merged into `main` through a
 - **Not sortable:** categories and barangays, which are not paginated, still ignore `sort`.
 - **No changes to:** the frontend, the schema, indexes, or permissions.
 
-**CP-07 — focused security hardening** (this checkpoint). It follows a read-only audit that found no critical, high, or medium issues.
+**CP-07 — focused security hardening** (commit `c6af8af`, pull request #7, 2026-11-11). It follows a read-only audit that found no critical, high, or medium issues.
 - **Per-account sign-in limit:** 10 failed attempts per normalized email from any IP within 15 minutes, in addition to the existing limits. It counts unregistered addresses too, so it reveals nothing, and a successful sign-in clears it. It uses the existing rate limiter and cache; no new table.
 - **New tests:** a former assignee loses access after reassignment; the staff list responses expose only their allow-listed fields.
 - **Deployment documentation:** `SESSION_SECURE_COOKIE` in `.env.example` (left empty for local development); trusted proxies, HTTPS, and security headers in `docs/SECURITY.md`.
@@ -536,7 +550,8 @@ The paths below are recorded as they were introduced. Since CP-03 every endpoint
   - public: `GET /api/public/event-types`, `POST /api/public/event-requests`, `POST /api/public/event-requests/track`, `POST /api/public/event-requests/resubmit`;
   - staff, administrators and authorized personnel only: `GET /api/staff/event-requests`, `GET /api/staff/event-requests/{eventRequest}`, `POST /api/staff/event-requests/{eventRequest}/decision`, `POST /api/staff/event-requests/{eventRequest}/notes`, `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`;
   - new `409` responses: a decision based on an outdated view, a disallowed status transition, an update outside For Revision, and a busy duplicate lock.
-- In total, `routes/api.php` defines 47 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
+- Phase 8: `POST /api/staff/concerns/{concern}/status` (current assignee only); `permissions.can_start_work` and `permissions.can_resolve` in the staff concern detail.
+- In total, `routes/api.php` defines 48 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
 - CP-07: sign-in answers `429` after 10 failed attempts for one account from any IP within 15 minutes.
 - CP-06: `sort` on the concern, event request, office, user, personnel, and routing destination lists; stable primary-key tie-breakers on every paginated list.
 - CP-05: `GET /api/v1/staff/concerns` accepts `date_from` / `date_to` (the older `from` / `to` remain); `GET /api/v1/admin/routing-destinations` applies `search`; the awaiting flags accept `true` / `false`.

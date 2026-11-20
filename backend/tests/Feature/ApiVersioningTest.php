@@ -51,8 +51,8 @@ class ApiVersioningTest extends AdminTestCase
         $v1 = collect(Router::getRoutes()->getRoutes())->filter(fn (Route $r) => str_starts_with($r->uri(), ApiVersion::PREFIX.'/'));
         $legacy = collect(Router::getRoutes()->getRoutes())->filter(fn (Route $r) => str_starts_with($r->uri(), ApiVersion::LEGACY_PREFIX.'/') && ! str_starts_with($r->uri(), ApiVersion::PREFIX.'/'));
 
-        $this->assertCount(47, $v1);
-        $this->assertCount(47, $legacy);
+        $this->assertCount(48, $v1);
+        $this->assertCount(48, $legacy);
     }
 
     public function test_v1_and_legacy_routes_have_the_same_methods_actions_and_middleware(): void

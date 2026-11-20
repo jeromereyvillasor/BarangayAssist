@@ -429,7 +429,9 @@ Full record for users who pass `ConcernPolicy::view`. Includes:
 - the human-confirmed decision: `category`, `category_id`, `office`, `classified_at`, `classified_by`, `classification_remarks`
 - `ai_recommendation`: the latest AI suggestion, or `null` when no analysis exists (see below)
 - `assignment`: the current assignment (`office`, `personnel`, `position`, `confirmed_by`, `assigned_at`), or `null`
-- `permissions`: `can_review` and `can_request_analysis` for the signed-in user
+- `permissions` for the signed-in user:
+  - `can_review` and `can_request_analysis`;
+  - `can_start_work` and `can_resolve` (Phase 8): `true` only for the current assignee, when that step is next (see `POST /api/v1/staff/concerns/{concern}/status`)
 
 **`ai_recommendation`** is advisory and never edited by review:
 - `ai_id`, `result_status` (`completed` / `failed` / `invalid`), `has_suggestion`, `uncertain`
@@ -488,6 +490,37 @@ Returns the updated concern detail. Errors: `409` when the concern is already as
 
 #### `POST /api/v1/staff/concerns/{concern}/ai-analysis`
 Queues another analysis. Returns `202` with `{ "queued": true }`. `409` when the AI service is not configured ("The AI service is not configured. Classify this concern manually."), the concern is classified, assigned, or past review, or it already has 3 analyses. Limited to 10 requests per minute per user (`429`).
+
+### Staff: concern status updates (Phase 8)
+
+#### `POST /api/v1/staff/concerns/{concern}/status`
+Moves a concern one step along **Assigned → In Progress → Resolved**. Only the **current assignee** may do it (decision D5): `ConcernPolicy::updateStatus` requires all of these:
+- the account is active;
+- the account role is `authorized_personnel` or `assigned_personnel`;
+- the concern's current assignment belongs to this user, through a personnel record (office membership) that is still active.
+
+Administrators and Authorized Personnel who are not the assignee, former assignees, and users whose membership is inactive get `403` ("Only the personnel currently assigned to this concern can update its status."). The permission check runs before validation. `POST` needs the CSRF header.
+
+Body:
+
+| Field | Rule |
+|---|---|
+| `status` | required: `in_progress` or `resolved` |
+| `expected_status` | required: the status the user saw (any concern status) |
+| `remarks` | the **resolution remark**: required for `resolved`, 10–1,000 characters after trimming, **shown to the resident** (D6). Refused for `in_progress`. |
+| `internal_note` | optional, up to 1,000 characters, **never shown to the resident** |
+
+- **Start work** (`assigned` → `in_progress`) adds a public history entry with the interim wording "The responsible office has started working on your concern."
+- **Resolve** (`in_progress` → `resolved`) adds a public history entry with the resolution remark and `is_resolution: true`.
+- **Internal note:** when given, a second entry with `is_public: false` and no status change. Staff see it in the concern detail; public tracking never includes it.
+- **One transaction:** the concern row is locked, then the assignee's account row, and the assignee check is repeated under the lock. Deadlocks are retried up to 3 times.
+
+Returns the updated concern detail. Errors:
+- `409` "This concern was updated in the meantime. Reload it to see its current status." when the status no longer matches `expected_status`;
+- `409` "A concern moves from Assigned to In Progress, then to Resolved, one step at a time." for a skipped or backward step;
+- `409` "This concern is already resolved. A resolved concern cannot be changed." (reopening is out of scope, D7);
+- `422` for validation, for example "Describe how the concern was resolved. The resident will see this.";
+- `401`, `403`, `404`.
 
 ### Staff: barangay event requests (Phase 7)
 
@@ -713,4 +746,4 @@ A read-only list of the usable destinations for a concern with this category and
 
 ## Planned (not yet implemented)
 
-Concern status updates after assignment (In Progress, Resolved), resolution notes, reassignment, and reports (Phase 8) will be documented here when they are built. No external AI provider endpoint and no notifications (email or SMS) exist.
+Reassignment (out of scope for this release, decision D12), automatic routing and assignment, workload dashboards, and reports (Phase 8) will be documented here when they are built. See `REQUIREMENTS_SPECIFICATION.md`. No external AI provider endpoint and no notifications (email or SMS) exist.

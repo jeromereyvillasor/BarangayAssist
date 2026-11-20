@@ -3,7 +3,7 @@
 **Status:** requirements draft, 2026-11-17.
 - **Decisions confirmed by the project owner (2026-11-17):** D5, D6, D7, D9, D11, D12, D16, D17 (section 17.1). The migrations among them (M1, M2, M3) are approved **in principle only**: each still needs migration review and temporary-MySQL testing, and separate explicit approval before it is applied to `barangayassist_db`.
 - **All other decisions remain PENDING APPROVAL** (section 17.2).
-- **Nothing in this document is implemented yet** unless it is listed under "Existing verified functionality".
+- **Implemented so far:** the concern status lifecycle (section 7), on branch `feature/concern-status-lifecycle` (2026-11-17). Nothing else in this document is implemented yet, apart from what section 2 lists as existing.
 
 **Baseline:** `main` at `7831ad3` (pull request #7 merged). 576 tests and 5,560 assertions pass.
 
@@ -375,8 +375,8 @@ All of the following happens in **one database transaction**, in this order. The
 | ST-8 | Internal remarks are never shown on public tracking or to roles without access. This reuses `is_public`. | CONFIRMED |
 | ST-9 | Resolved is final in this release. **Reopening is out of scope.** | CONFIRMED (D7) |
 | ST-9a | If reopening is wanted in a later release: Authorized Personnel only, Resolved → In Progress, required public reason, assignment unchanged, no migration. | PROPOSED (future; not part of this release) |
-| ST-10 | The staff concern detail gains `available_actions` (for example `start_work`, `resolve`), computed by the policy. The interface shows only allowed actions. | PROPOSED |
-| ST-11 | Endpoint: `POST /api/v1/staff/concerns/{concern}/status` with `{ "status": "in_progress" or "resolved", "expected_status": …, "remarks": … }`. | PROPOSED |
+| ST-10 | The staff concern detail's existing `permissions` object gains `can_start_work` and `can_resolve`, computed from `ConcernPolicy::updateStatus` and the next allowed step. The interface shows only allowed actions. | CONFIRMED (2026-11-17); implemented |
+| ST-11 | Endpoint: `POST /api/v1/staff/concerns/{concern}/status` with `{ "status": "in_progress" or "resolved", "expected_status": …, "remarks": …, "internal_note": … }`. `remarks` is the public resolution remark (required to resolve, refused when starting work); `internal_note` is optional and private. A concern reassigned between the permission check and the lock is answered with `403`. | CONFIRMED (2026-11-17); implemented |
 
 **Migrations:** none. All the needed statuses and columns already exist [V].
 
@@ -571,13 +571,14 @@ Each line is a self-contained change with its tests passing. There are no empty,
 **0. `docs/requirements-specification` (1 commit)**
 1. Add the requirements and implementation specification for Phase 8.
 
-**1. `feature/concern-status-lifecycle` (6)**
-1. Add the concern status transition service with row locking and stale-status checks.
+**1. `feature/concern-status-lifecycle` (7, as approved on 2026-11-17)**
+1. Add the concern status transition service with row locking.
 2. Add the update-status policy and request validation for the current assignee.
-3. Add the staff status endpoint and `available_actions` in the concern detail.
-4. Show interim public messages for In Progress and Resolved on resident tracking.
-5. Add Start work and Mark resolved actions to the staff concern page.
-6. Add status lifecycle tests and update the workflow, API, and roles documentation.
+3. Add the staff status endpoint and status permissions in the concern detail.
+4. Add in-progress and resolved states to the concern factory.
+5. Add Start work and Mark as resolved actions to the staff concern page.
+6. Add concern status lifecycle tests and HTTP script steps.
+7. Document the concern status lifecycle.
 
 **2. `feature/assignment-integrity` (4)**
 1. Require an active office membership for assignee access (SEC-3).
@@ -634,9 +635,9 @@ Each line is a self-contained change with its tests passing. There are no empty,
 5. Add adapter tests with faked responses, and the privacy and deployment documentation.
 
 **Totals:**
-- 45 work commits, or 40 without the AI branch (which waits for D14 and D15).
+- 46 work commits, or 41 without the AI branch (which waits for D14 and D15).
 - Plus one merge commit per branch: 10, or 9 without the AI branch.
-- Starting from 27, `main` reaches **about 82 commits** with everything included (27 + 45 + 10), and **about 76** without the AI branch (27 + 40 + 9). Both exceed the 50-commit target with real work only. Even the first five branches alone (0–4: 22 commits plus 5 merges) bring `main` to 54.
+- Starting from 27, `main` reaches **about 83 commits** with everything included (27 + 46 + 10), and **about 77** without the AI branch (27 + 41 + 9). Both exceed the 50-commit target with real work only. Even the first five branches alone (0–4: 23 commits plus 5 merges) bring `main` to 55.
 
 ---
 

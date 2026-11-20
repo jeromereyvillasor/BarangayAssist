@@ -25,9 +25,10 @@ use LogicException;
  * a genuine random reference number, a normalized mobile number, an active
  * barangay, and the initial public "submitted" history entry.
  *
- * The states follow the Phase 6 workflow (ConcernReviewService) and write the
- * same fields and public history entries. There are deliberately no In Progress
- * or Resolved states: Phase 8 has not defined how a concern reaches them yet.
+ * The states follow the real workflow and write the same fields and history
+ * entries: forReview() and assigned() follow ConcernReviewService (Phase 6),
+ * inProgress() and resolved() follow ConcernStatusService (Phase 8), with the
+ * entries written by the assignee.
  *
  * Needs the reference data from DatabaseSeeder (barangays and categories), as
  * UserFactory needs the roles.
@@ -155,16 +156,51 @@ class ConcernFactory extends Factory
             });
     }
 
-    private function history(Concern $concern, string $from, string $to, string $remarks): void
+    /**
+     * Work started by the assignee (In Progress), with the same public entry
+     * ConcernStatusService writes. Takes the same arguments as assigned().
+     */
+    public function inProgress(?Personnel $personnel = null, ?User $reviewer = null): static
+    {
+        return $this->assigned($personnel, $reviewer)
+            ->state(fn () => ['status' => 'in_progress'])
+            ->afterCreating(function (Concern $concern) {
+                $this->history($concern, 'assigned', 'in_progress', PublicHistoryWording::IN_PROGRESS, self::assigneeUserId($concern));
+            });
+    }
+
+    /**
+     * Resolved by the assignee, with a public resolution entry (is_resolution = 1)
+     * carrying $remarks, as ConcernStatusService writes it. Takes the same
+     * arguments as assigned().
+     */
+    public function resolved(?Personnel $personnel = null, ?User $reviewer = null, string $remarks = 'The reported problem was fixed by the responsible office.'): static
+    {
+        return $this->inProgress($personnel, $reviewer)
+            ->state(fn () => ['status' => 'resolved'])
+            ->afterCreating(function (Concern $concern) use ($remarks) {
+                $this->history($concern, 'in_progress', 'resolved', $remarks, self::assigneeUserId($concern), resolution: true);
+            });
+    }
+
+    private function history(Concern $concern, string $from, string $to, string $remarks, ?int $updatedBy = null, bool $resolution = false): void
     {
         ConcernStatusHistory::create([
             'concern_id' => $concern->concern_id,
-            'updated_by' => $concern->classified_by,
+            'updated_by' => $updatedBy ?? $concern->classified_by,
             'previous_status' => $from,
             'new_status' => $to,
             'remarks' => $remarks,
             'is_public' => true,
+            'is_resolution' => $resolution,
         ]);
+    }
+
+    private static function assigneeUserId(Concern $concern): int
+    {
+        return (int) Assignment::where('concern_id', $concern->concern_id)->where('is_current', true)
+            ->join('personnel', 'personnel.personnel_id', '=', 'assignments.assigned_personnel_id')
+            ->value('personnel.user_id');
     }
 
     private static function assertAssignable(Personnel $personnel): void

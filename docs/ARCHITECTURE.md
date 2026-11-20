@@ -3,7 +3,7 @@
 This document describes BarangayAssist **as it is currently implemented**. The current state is:
 - Phases 1–6 are committed.
 - Phase 7 (event requests) is implemented and committed (`9c74b80`).
-- Phase 8 (status management and reports) is not implemented.
+- Phase 8 is in progress: the concern status lifecycle (Assigned → In Progress → Resolved, by the current assignee) is implemented on `feature/concern-status-lifecycle`. Routing, automatic assignment, dashboards, and reports are not implemented yet; see `REQUIREMENTS_SPECIFICATION.md`.
 
 The system has been run only in local development (Laragon on Windows); **no production deployment has been done**.
 
