@@ -44,6 +44,28 @@ class ConcernPolicy
         return $user->hasRole(Role::ADMINISTRATOR, Role::AUTHORIZED_PERSONNEL);
     }
 
+    /**
+     * Moving a concern to In Progress or Resolved (Phase 8). Only the current
+     * assignee may do it (D5), never Administrators or Authorized Personnel in
+     * general. All of these must hold:
+     * - the account is active;
+     * - the role can receive assignments (Role::ASSIGNABLE_ROLES);
+     * - the concern's current assignment belongs to this user, through a
+     *   personnel record (office membership) that is still active.
+     * A former assignee or a deactivated membership fails. Which step is allowed
+     * next is checked in ConcernStatusService (409).
+     */
+    public function updateStatus(User $user, Concern $concern): bool
+    {
+        if (! $user->isActive() || ! $user->hasRole(...Role::ASSIGNABLE_ROLES)) {
+            return false;
+        }
+
+        return $concern->currentAssignment()
+            ->whereHas('personnel', fn ($q) => $q->where('user_id', $user->user_id)->where('status', 'active'))
+            ->exists();
+    }
+
     /** Asking for another AI analysis follows the same rule as review. */
     public function requestAnalysis(User $user, Concern $concern): bool
     {
