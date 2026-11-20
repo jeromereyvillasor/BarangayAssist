@@ -19,7 +19,7 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-17): 621 tests, 5,793 assertions, all passing. Pint passes.**
+**Latest result (2026-11-21): 644 tests, 5,896 assertions, all passing. Pint passes.**
 
 Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` covers the deprecated `/api` alias:
 - route parity (48 routes under each prefix, with the same methods, actions, and middleware);
@@ -41,6 +41,7 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
 | List sorting | `tests/Feature/Sorting` | 111 | 398 |
 | Security hardening (CP-07) | `tests/Feature/Security` | 11 | 165 |
 | Concern status lifecycle (Phase 8) | `tests/Feature/Lifecycle` | 44 | 195 |
+| Assignment integrity (Phase 8) | `tests/Feature/Integrity` | 23 | 103 |
 
 **List filtering (`tests/Feature/Filtering`):**
 - `ListFilteringTest`:
@@ -58,6 +59,19 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
   - the end-date comparison (a plain `<=` misses the last day on SQLite, where dates carry `00:00:00`);
   - the `true`/`false` handling;
   - two eager loads.
+
+**Assignment integrity (`tests/Feature/Integrity/AssignmentIntegrityTest.php`):**
+- **Database guard (M2):** the guard is installed by the migrations; a second current assignment is refused; historical rows are unlimited; each concern keeps its own current assignment.
+- **Migration:** it refuses existing duplicates, names the concern, and changes nothing; it applies after a correction and can be re-run; rollback removes only the guard and keeps every row.
+- **Review workflow:**
+  - one current assignment per review;
+  - the standard `409` for an already-assigned concern, and for a duplicate refused by the database, with the whole review rolled back;
+  - a concern whose status lags behind its current assignment cannot be reclassified.
+- **Deactivated during the request:** an account, membership, office, or reviewer deactivated while the request runs (simulated right after the concern is locked) is refused; a reviewer moved to another role is refused.
+- **Who may assign:** only reviewers (`403` for Assigned Personnel and residents, `401` for guests); the assignee cannot assign themselves; a code scan confirms that only `ConcernReviewService` writes assignments.
+- **History:** a saved assignment cannot be rewritten, made current again, or deleted, only ended; the current assignment, the detail, and the dashboards stay consistent across history.
+- **Lifecycle regression:** start work and resolve on an assignment made through the review.
+- **Mutation check (2026-11-21):** 12 of 12 caught: no guard; no duplicate check in the migration; rollback that leaves the guard; duplicate not mapped to `409`; reviewer not re-checked; reviewer role not re-checked; eligibility not checked; assignee read from before the lock; rows rewritable; ended rows reopenable; rows deletable; the already-assigned check removed.
 
 **Concern status lifecycle (`tests/Feature/Lifecycle/ConcernStatusLifecycleTest.php`):**
 - **Allowed steps:** Start work and Resolve by the assignee; the public in-progress entry; the public resolution entry with `is_resolution`; the private internal note; the full lifecycle through the API; an Authorized Personnel account that is the current assignee.
@@ -151,7 +165,7 @@ npx oxlint                              # lint
 npm run build                           # production build
 ```
 
-Latest result (2026-11-17): TypeScript passes, oxlint exits 0, and the build succeeds.
+Latest result (2026-11-21): TypeScript passes, oxlint exits 0, and the build succeeds.
 
 ## 3. Isolated HTTP scripts (`backend/tests/Http`)
 
@@ -164,7 +178,7 @@ bash backend/tests/Http/isolated-ai-review-flow.sh      # port 8013
 bash backend/tests/Http/isolated-event-request-flow.sh  # port 8017
 ```
 
-| Script | What it covers | Latest result (2026-11-17) |
+| Script | What it covers | Latest result (2026-11-21) |
 |---|---|---|
 | Concern flow | Submission, photo handling, tracking, staff access | 26 / 26 |
 | Configuration flow | Offices, accounts, personnel, routing, categories, barangays, sessions | 47 / 47 |
@@ -177,9 +191,10 @@ These are **run by hand** and are not part of the automated suite. They cover wh
 
 | Script | Latest result |
 |---|---|
-| `mysql/run-migration-verify.sh`: the Phase 7 migration on MySQL 8.4.3 (temporary database `barangayassist_p7_verify`) | All checks pass: apply, 8-value enum, `is_public` definition, rows kept, rollback refused while internal notes exist, rollback restores the exact schema, re-runs after simulated partial failures, keys and indexes intact |
-| `mysql/run-concurrency.sh`: concurrency on MySQL 8.4.3 (temporary database `barangayassist_p7_concurrency`, REPEATABLE-READ, database cache store) | All checks pass (see below) |
-| `browser/phase6-review-stack.sh`: Phase 6 screens and the Phase 8 status actions in headless Edge on an isolated stack | 32 / 32 (2026-11-17) |
+| `mysql/run-migration-verify.sh`: the Phase 7 migration on MySQL 8.4.3 (temporary database `barangayassist_p7_verify`; 31 / 31 on 2026-11-21) | All checks pass: apply, 8-value enum, `is_public` definition, rows kept, rollback refused while internal notes exist, rollback restores the exact schema, re-runs after simulated partial failures, keys and indexes intact |
+| `mysql/run-concurrency.sh`: concurrency on MySQL 8.4.3 (temporary database `barangayassist_p7_concurrency`, REPEATABLE-READ, database cache store) | All checks pass (see below); 19 / 19 on 2026-11-21 with 23 migrations |
+| `mysql/run-assignment-integrity.sh`: migration M2 and assignment concurrency on MySQL 8.4.3 (temporary database `barangayassist_p8_assignment`, REPEATABLE-READ) | 29 / 29 (2026-11-21), see below |
+| `browser/phase6-review-stack.sh`: Phase 6 screens and the Phase 8 status actions in headless Edge on an isolated stack | 32 / 32 (2026-11-21, twice; one earlier run that day stopped at step 29 with "The server could not be reached" from the scratch PHP server and did not recur) |
 | `browser/phase7-event-request-stack.sh`: Phase 7 screens in headless Edge on an isolated stack | 39 / 39 (2026-11-11) |
 
 **Concurrency results:**

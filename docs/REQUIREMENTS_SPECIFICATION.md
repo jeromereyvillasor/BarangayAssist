@@ -3,7 +3,11 @@
 **Status:** requirements draft, 2026-11-17.
 - **Decisions confirmed by the project owner (2026-11-17):** D5, D6, D7, D9, D11, D12, D16, D17 (section 17.1). The migrations among them (M1, M2, M3) are approved **in principle only**: each still needs migration review and temporary-MySQL testing, and separate explicit approval before it is applied to `barangayassist_db`.
 - **All other decisions remain PENDING APPROVAL** (section 17.2).
-- **Implemented so far:** the concern status lifecycle (section 7), on branch `feature/concern-status-lifecycle` (2026-11-17). Nothing else in this document is implemented yet, apart from what section 2 lists as existing.
+- **Implemented so far:**
+  - the concern status lifecycle (section 7), merged through pull request #9;
+  - assignment integrity (D9: migration M2, row locking, and checks repeated under the lock), on branch `feature/assignment-integrity` (2026-11-21). M2 is **not applied** to `barangayassist_db`.
+
+  Nothing else in this document is implemented yet, apart from what section 2 lists as existing.
 
 **Baseline:** `main` at `7831ad3` (pull request #7 merged). 576 tests and 5,560 assertions pass.
 
@@ -81,7 +85,7 @@ BarangayAssist lets residents of Bongabong submit concerns and barangay event su
 
 **Gaps found during this review [V]:**
 1. **Inactive office memberships keep access.** `ConcernPolicy::view` lets Assigned Personnel see a concern whenever a current assignment's personnel record belongs to them. It **does not check that the personnel record (office membership) is still active.** A user whose membership is deactivated, but whose account stays active, keeps access to concerns still assigned through that membership. Severity: low, because the user must still be active staff. The fix is SEC-3.
-2. **One current assignment is guaranteed only by the code.** No database constraint enforces one current assignment per concern. The indexes on `assignments` are not unique. Today only the row lock in `ConcernReviewService` prevents duplicates.
+2. **One current assignment is guaranteed only by the code.** No database constraint enforces one current assignment per concern. The indexes on `assignments` are not unique. Today only the row lock in `ConcernReviewService` prevents duplicates. *(Addressed on `feature/assignment-integrity` by migration M2; see 6.6.)*
 3. **No record of configuration changes.** There is no audit trail of changes to routing, office, or personnel configuration beyond `created_at` and `updated_at`.
 
 ---
@@ -356,6 +360,26 @@ All of the following happens in **one database transaction**, in this order. The
 
 - **Application:** the steps in 6.4 (CONFIRMED requirement).
 - **Database:** migration M2. CONFIRMED in principle (D9), subject to a read-only duplicate check on `barangayassist_db`, migration review, temporary-MySQL testing, and separate approval before it is applied to the live database.
+- **Implemented (2026-11-21, `feature/assignment-integrity`):**
+  - **M2** (`2026_11_21_100001_add_current_assignment_guard_to_assignments`): a **virtual** generated column `current_concern_id` with the unique index `uq_assignments_current_concern` on MySQL, and a partial unique index on SQLite. It is virtual, not stored as first proposed: MySQL 8.4 refuses a stored generated column whose base column has a cascading foreign key (`fk_assignments_concern`, error 1215), which was confirmed on scratch MySQL.
+  - **The migration checks for duplicates itself** and refuses, changing nothing, when any concern has more than one current assignment.
+  - **Manual assignment** locks the office, personnel, and account rows after the concern row and checks eligibility and the reviewer's permission again under the lock. A duplicate refused by the database is answered with the standard `409`.
+  - **History:** through the `Assignment` model, a saved assignment can only be ended (`is_current` from true to false); other changes and deletion are refused.
+  - **Verified** on SQLite (PHPUnit) and on a temporary MySQL 8.4.3 database (migration, rollback, and concurrency). Not applied to `barangayassist_db`; applying it needs the duplicate check below and separate approval.
+  - **Read-only duplicate check** for `barangayassist_db` (run by the project owner; it changes nothing):
+
+    ```sql
+    -- Read only. Lists every concern with more than one current assignment.
+    -- An empty result means migration M2 can be applied.
+    SELECT concern_id,
+           COUNT(*) AS current_assignments,
+           GROUP_CONCAT(assignment_id ORDER BY assignment_id) AS assignment_ids
+    FROM assignments
+    WHERE is_current = 1
+    GROUP BY concern_id
+    HAVING COUNT(*) > 1
+    ORDER BY concern_id;
+    ```
 
 ---
 
@@ -509,7 +533,7 @@ The API documentation explains the naming difference.
 | SEC-2 | Deactivated accounts and memberships are never candidates for automatic assignment (6.1) or manual assignment (existing check). | CONFIRMED |
 | SEC-3 | **Inactive membership:** Assigned Personnel can view a concern, download its photo, or change its status only through an **active** personnel membership. This closes gap 1 in section 2. Concerns held through an inactive membership appear under "Needs reassignment" for Authorized Personnel (DS-4). Reassignment itself is out of scope for this release (CONFIRMED, D12), so these concerns cannot be moved in the system yet; see D20. | PROPOSED |
 | SEC-4 | **Current-assignee authorization:** only the current assignee changes the status (CONFIRMED, D5). Checked by a new `ConcernPolicy::updateStatus` and re-checked under the row lock. Former assignees get `403`, using the CP-07 test pattern. | CONFIRMED (rule); PROPOSED (method) |
-| SEC-5 | **No duplicate current assignments:** application locking (6.4), plus the database guard M2. | CONFIRMED (requirement and M2 in principle, D9); M2 still needs the duplicate check, review, testing, and separate live approval |
+| SEC-5 | **No duplicate current assignments:** application locking (6.4), plus the database guard M2. | CONFIRMED (requirement and M2 in principle, D9). Implemented and verified on SQLite and scratch MySQL (2026-11-21); applying M2 to `barangayassist_db` still needs the duplicate check and separate approval |
 | SEC-6 | **Concurrent approvals:** two reviewers confirming the same concern produce exactly one assignment; the second gets `409`. Concurrent approvals of different concerns never overload one person because of a race. | CONFIRMED (requirement); PROPOSED (method) |
 | SEC-7 | **Configuration audit trail:** every create, update, activate, or deactivate of routing rules, offices, personnel memberships, and staff accounts records who, when, which record, and the changed fields (old and new values, never passwords). | CONFIRMED (D16): an audit log **table**, migration M3, approved in principle. Exact columns PROPOSED in section 12. |
 | SEC-8 | **Private files:** concern photos and event documents stay on the private disk. Downloads stay policy-checked (`downloadAttachment` follows `view`, so SEC-3 applies to photos too). Deferred does not change document access. | CONFIRMED (existing [V]) |
@@ -532,7 +556,7 @@ All of them follow the Phase 7 pattern of the `2026_11_05_100001` migration: saf
 | ID | Purpose | Change | Rollback | Data risk | Tests | Label |
 |---|---|---|---|---|---|---|
 | **M1** | Deferred status | Append `deferred` to the `event_requests.status` enum and to `event_request_history.previous_status` and `.new_status`. Append the decisions `deferred` and `resumed` to `event_request_history.decision`. | Refused while any row uses a new value; otherwise restore the previous enums. | Low. Values are **appended at the end**, which MySQL 8.4 applies as a metadata-only change; inserting them in the middle would rewrite the table. Sorting uses CASE expressions, so enum order does not matter [V]. | SQLite feature tests; temporary-MySQL script for up, down, the refused rollback, and re-run; existing event tests unchanged. | CONFIRMED in principle (D17); live application needs separate approval |
-| **M2** | One current assignment per concern | **MySQL:** a stored generated column `current_concern_id = IF(is_current = 1, concern_id, NULL)` with a unique index. **SQLite (tests):** a partial unique index `WHERE is_current = 1`. | Drop the index and column. | Medium. **It fails if duplicates already exist,** so a read-only duplicate check comes first; cleanup of any duplicates is a separate approval. Adding a stored column rebuilds `assignments`, which is small. | Read-only duplicate check first; insert-duplicate test (expects a database error); concurrency script on temporary MySQL; the whole review suite. | CONFIRMED in principle (D9), subject to the duplicate check and review; live application needs separate approval |
+| **M2** | One current assignment per concern | **MySQL:** a **virtual** generated column `current_concern_id = IF(is_current = 1, concern_id, NULL)` with the unique index `uq_assignments_current_concern`. (A stored column is refused by MySQL because `fk_assignments_concern` cascades.) **SQLite (tests):** a partial unique index `WHERE is_current = 1`. Implemented as `2026_11_21_100001_add_current_assignment_guard_to_assignments`. | Drop the index and column; rows are never changed. Verified to restore the exact earlier schema on MySQL. | Medium. **The migration refuses, changing nothing, if duplicates already exist,** and lists the concern IDs; cleanup of any duplicates is a separate approval. A virtual column adds no stored data. | Read-only duplicate check first; insert-duplicate test (expects a database error); concurrency script on temporary MySQL; the whole review suite. | CONFIRMED in principle (D9), subject to the duplicate check and review; live application needs separate approval |
 | **M3** | Configuration audit trail | New table `configuration_audit_log` (`audit_id`, `actor_user_id`, `entity`, `entity_id`, `action`, `changes` JSON, `created_at`). | Refused while rows exist (audit data must not be lost silently); otherwise drop the table. | Low; the table is only added to. | Every admin write produces one record; no password or secret in `changes`. | CONFIRMED in principle (D16); columns PROPOSED; live application needs separate approval |
 | **M4** | Deferred target review date | `event_requests.review_after DATE NULL` | Refused while values exist; otherwise drop the column. | Low | Validation, display | PENDING APPROVAL (D10); **not recommended** |
 | **M5** | Optional date, time, or venue for suggestions | Make `proposed_date`, `proposed_start_time`, and `proposed_venue` nullable. | Refused while NULLs exist. | Medium: affects duplicate checks, filters, and sorting. | Broad event-suite changes | PENDING APPROVAL, LGU (D13); **not recommended now** |
@@ -551,7 +575,7 @@ The project owner creates every branch from the latest `main`, and switches, sta
 |---|---|---|---|---|
 | 0 | `docs/requirements-specification` (this document) | — | — | Project-owner review of this document |
 | 1 | `feature/concern-status-lifecycle` | 0 | D5, D6, D7 | D19 for final wording (interim text can be used) |
-| 2 | `feature/assignment-integrity` | 1 | D9, D12 | Read-only duplicate check before the M2 commit |
+| 2 | `feature/assignment-integrity` | 1 | D9, D12 | Read-only duplicate check before M2 is applied to `barangayassist_db` (section 6.6). SEC-3 stays out until approved. |
 | 3 | `feature/automatic-routing` | 2 | Routing decisions (section 5) | D2, D3 |
 | 4 | `feature/personnel-assignment` | 3 | — | D4 |
 | 5 | `feature/dashboard-workload` | 1, 4 | D12 ("Needs reassignment" list) | D8 |
@@ -580,11 +604,13 @@ Each line is a self-contained change with its tests passing. There are no empty,
 6. Add concern status lifecycle tests and HTTP script steps.
 7. Document the concern status lifecycle.
 
-**2. `feature/assignment-integrity` (4)**
-1. Require an active office membership for assignee access (SEC-3).
-2. Add the unique current-assignment guard migration (D9, after the read-only duplicate check).
-3. Add assignment integrity tests for duplicates and inactive memberships.
-4. Add the temporary-MySQL concurrency verification script and documentation.
+**2. `feature/assignment-integrity` (6, revised 2026-11-21; SEC-3 was moved out of this branch because it is still PROPOSED)**
+1. Add the one-current-assignment database guard (migration M2).
+2. Lock and re-check the assignment parties, and answer database duplicates with 409.
+3. Keep assignment history immutable in the model.
+4. Add assignment integrity tests.
+5. Add the scratch-MySQL assignment integrity script.
+6. Document assignment integrity.
 
 **3. `feature/automatic-routing` (5)**
 1. Refuse barangay-specific routing rules and a second active municipality-wide rule per category.
@@ -635,9 +661,9 @@ Each line is a self-contained change with its tests passing. There are no empty,
 5. Add adapter tests with faked responses, and the privacy and deployment documentation.
 
 **Totals:**
-- 46 work commits, or 41 without the AI branch (which waits for D14 and D15).
+- 48 work commits, or 43 without the AI branch (which waits for D14 and D15).
 - Plus one merge commit per branch: 10, or 9 without the AI branch.
-- Starting from 27, `main` reaches **about 83 commits** with everything included (27 + 46 + 10), and **about 77** without the AI branch (27 + 41 + 9). Both exceed the 50-commit target with real work only. Even the first five branches alone (0–4: 23 commits plus 5 merges) bring `main` to 55.
+- Starting from 27, `main` reaches **about 85 commits** with everything included (27 + 48 + 10), and **about 79** without the AI branch (27 + 43 + 9). Both exceed the 50-commit target with real work only. Even the first five branches alone (0–4: 25 commits plus 5 merges) bring `main` to 57.
 
 ---
 

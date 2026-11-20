@@ -32,6 +32,10 @@ Values and wording marked **[Interim]** are placeholders pending confirmation by
 - **Remarks:** required when the decision differs from a usable AI suggestion.
 - **The record:** each decision adds an internal history entry, and the AI row records who reviewed it and whether the decision matched.
 - **Changed in the meantime:** if the AI suggestion changed, or the concern was already assigned, the review is refused with `409`.
+- **Assignment integrity:**
+  - A concern has at most one current assignment, enforced under the concern lock and by the database (migration M2). A duplicate is refused with `409`, and nothing is saved.
+  - The chosen personnel, their account and office, and the reviewer's own account are checked again at the moment of assignment, so a deactivation made meanwhile is respected.
+  - Earlier assignments are kept as history.
 
 ### 1.4 After assignment: status updates (Phase 8)
 - **Who:** only the **current assignee** (decision D5), through an active office membership and an active account. Administrators and Authorized Personnel who are not the assignee cannot change the status.

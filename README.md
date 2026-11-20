@@ -194,10 +194,13 @@ Every database change goes through Laravel migrations:
 
 **Never run `migrate:fresh`, `migrate:refresh`, or `db:wipe` on `barangayassist_db`.** These commands delete every table and record.
 
-There are 22 migrations:
+There are 23 migrations:
 - **17 baseline migrations** (`2026_11_03_100001` to `100017`, one per application table). They recreate the schema on a new database, are skipped where the tables already exist, and are deliberately not reversible, so `migrate:rollback` can never drop tables that hold records.
 - **4 framework migrations:** cache, jobs, sessions (`2026_11_03_100018`), and Sanctum's `personal_access_tokens`.
 - **1 ordinary migration (Phase 7),** `2026_11_05_100001_add_visibility_to_event_request_history`. It adds `is_public` and the `internal_note` decision to `event_request_history`. Its rollback refuses to run while internal notes exist.
+- **1 ordinary migration (Phase 8, M2),** `2026_11_21_100001_add_current_assignment_guard_to_assignments`. It allows at most one current assignment per concern. It refuses, changing nothing, if duplicates exist; its rollback removes only the guard.
+  - **It has not been applied to `barangayassist_db`.** Applying it needs separate approval.
+  - **Before applying it,** run the read-only duplicate check in `docs/DATABASE_DOCUMENTATION.md` (table 10). A plain `php artisan migrate` would apply it, so do not migrate the live database until that is approved.
 
 See [docs/DATABASE_DOCUMENTATION.md](docs/DATABASE_DOCUMENTATION.md).
 

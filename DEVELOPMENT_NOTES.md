@@ -13,12 +13,32 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Complete** (2026-11-04, commit `087a6ad`). Administrator-only API and pages; no schema changes. |
 | 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Complete** (2026-11-05, commit `d37ade3`). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
 | 7 | Event request management | **Complete** (2026-11-05 to 2026-11-06, commit `9c74b80`; checkpoints CP0–CP4 plus the CP4 corrective fix; documentation in CP5). Public submission with documents, tracking, requester updates, staff review and decisions, internal notes, and duplicate protection. One additive migration, applied to `barangayassist_db` on 2026-11-05. AI is not used. |
-| 8 | Status management and summary reports | **In progress.** Requirements in `docs/REQUIREMENTS_SPECIFICATION.md` (2026-11-17). Part 1, the concern status lifecycle, is implemented on `feature/concern-status-lifecycle` (see below). Routing, automatic assignment, dashboards, and reports are not implemented yet. |
+| 8 | Status management and summary reports | **In progress.** Requirements in `docs/REQUIREMENTS_SPECIFICATION.md` (2026-11-17). Part 1, the concern status lifecycle, is merged (pull request #9). Part 2, assignment integrity, is implemented on `feature/assignment-integrity` (see below; migration M2 not applied to `barangayassist_db`). Routing, automatic assignment, dashboards, and reports are not implemented yet. |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
 After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-07, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
 
 **Next stage (2026-11-17):** the requirements for the concern status lifecycle, municipality-wide automatic routing, hybrid personnel assignment, dashboards, Event Suggestions (with the Deferred status), and the AI provider adapter are consolidated in `docs/REQUIREMENTS_SPECIFICATION.md`. Every item there is labelled CONFIRMED, PROPOSED, or PENDING APPROVAL. On 2026-11-17 the project owner confirmed decisions D5, D6, D7, D9, D11, D12, D16, and D17 (section 17.1). Migrations M1 (Deferred), M2 (one current assignment per concern), and M3 (configuration audit log) are approved in principle only: each still needs review, temporary-MySQL testing, and separate approval before it is applied to `barangayassist_db`. The remaining decisions are listed in section 17.2. Nothing in it is implemented yet.
+
+## Phase 8, part 2 — assignment integrity (2026-11-21)
+
+Branch `feature/assignment-integrity`, from `main` at `8518389`. It implements decision D9 and requirements SEC-2, SEC-5, SEC-6, and SEC-10 of `docs/REQUIREMENTS_SPECIFICATION.md`.
+- **Database guard (migration M2, `2026_11_21_100001_add_current_assignment_guard_to_assignments`):**
+  - **MySQL:** a **virtual** generated column `current_concern_id` with the unique index `uq_assignments_current_concern`.
+  - **SQLite:** a partial unique index.
+  - **Why virtual:** a stored generated column was refused by MySQL 8.4.3 (error 1215), because `fk_assignments_concern` cascades. This was found with a probe on a scratch database.
+  - **Safety:** the migration refuses, changing nothing, if duplicates exist. Its rollback removes only the guard.
+  - **Not applied to `barangayassist_db`.** Run the read-only duplicate check in `docs/DATABASE_DOCUMENTATION.md` (table 10) first; applying needs separate approval.
+- **Locking and re-checks:** `ConcernReviewService` now locks, after the concern row, the office, the personnel record, and the reviewer's and assignee's accounts (accounts by ascending `user_id`). It checks eligibility and the reviewer's permission again from those locked rows. A deactivated reviewer gets `403`. A duplicate refused by the database is answered with the standard `409`.
+- **History:** the `Assignment` model allows only ending an assignment (`is_current` true → false); rewriting, reopening, and deleting are refused.
+- **Verification:**
+  - PHPUnit: 644 tests and 5,896 assertions; the new `tests/Feature/Integrity` has 23 tests; mutation check 12 of 12.
+  - Scratch MySQL: `run-assignment-integrity.sh` 29 of 29. A second run with the new locks removed failed 7 checks: assignments were created for an account, membership, and office that had just been deactivated, and for a deactivated reviewer. This shows the locks are needed.
+  - Regression: HTTP scripts 215 of 215; the Phase 7 MySQL scripts 31 of 31 and 19 of 19 (their migration counts are now computed); the browser check 32 of 32 on its second and third runs (the first run stopped once on "server could not be reached").
+- **Not in this branch:**
+  - SEC-3 (viewing through an inactive membership), still PROPOSED;
+  - D2, D3, D4, D21, D22, which stay pending;
+  - routing and automatic assignment.
 
 ## Phase 8, part 1 — concern status lifecycle (2026-11-17)
 
@@ -551,6 +571,7 @@ The paths below are recorded as they were introduced. Since CP-03 every endpoint
   - staff, administrators and authorized personnel only: `GET /api/staff/event-requests`, `GET /api/staff/event-requests/{eventRequest}`, `POST /api/staff/event-requests/{eventRequest}/decision`, `POST /api/staff/event-requests/{eventRequest}/notes`, `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`;
   - new `409` responses: a decision based on an outdated view, a disallowed status transition, an update outside For Revision, and a busy duplicate lock.
 - Phase 8: `POST /api/staff/concerns/{concern}/status` (current assignee only); `permissions.can_start_work` and `permissions.can_resolve` in the staff concern detail.
+- Phase 8, assignment integrity: no new endpoints. `POST /api/v1/staff/concerns/{concern}/review` can now answer `403` "Your account can no longer assign concerns." when the reviewer is deactivated or changes role during the request; a database-refused duplicate is answered with the existing `409`.
 - In total, `routes/api.php` defines 48 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
 - CP-07: sign-in answers `429` after 10 failed attempts for one account from any IP within 15 minutes.
 - CP-06: `sort` on the concern, event request, office, user, personnel, and routing destination lists; stable primary-key tie-breakers on every paginated list.

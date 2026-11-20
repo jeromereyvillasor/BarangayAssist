@@ -486,6 +486,11 @@ Saves the reviewer's decision. Body:
 - The decision is stored on the concern; on the AI row only `reviewed_by`, `reviewed_at`, and `review_outcome` are set. Each decision also adds an internal history entry.
 - Runs in one transaction with the concern row locked.
 
+**Assignment integrity (2026-11-21):**
+- A concern has at most one current assignment. Besides the check under the concern lock, the database refuses a second one (migration M2); that refusal is answered with the same `409` and nothing is saved.
+- With an office and personnel, the office, the personnel record, and the reviewer's and assignee's accounts are locked and checked again under the lock. An account, membership, or office deactivated meanwhile is refused with the usual `422` message, for example "The selected personnel's account is not active."
+- A reviewer whose account was deactivated, or who lost the reviewer role, while the request ran gets `403` "Your account can no longer assign concerns." Nothing is saved.
+
 Returns the updated concern detail. Errors: `409` when the concern is already assigned (or past review), or when `ai_id` is not the latest suggestion ("The AI suggestion for this concern has changed. Reload the concern to see the latest suggestion."); `422` for validation, with field messages such as "This office is not a configured routing destination for this category and barangay." or "Only personnel with an Authorized Personnel or Assigned Personnel account can be assigned."
 
 #### `POST /api/v1/staff/concerns/{concern}/ai-analysis`
