@@ -1,6 +1,7 @@
 import type { Paginated } from '../../types/api'
 import type {
   ConcernReceipt,
+  ConcernStatusUpdate,
   ConcernSubmission,
   PublicConcern,
   ReviewDecision,
@@ -52,6 +53,9 @@ export const concernService = {
 
   /** Saves the reviewer's decision; with office and personnel it also makes the initial assignment. */
   review: (concernId: number, decision: ReviewDecision) => apiPost<StaffConcernDetail>(`/staff/concerns/${concernId}/review`, decision),
+
+  /** Moves the concern to In Progress or Resolved (current assignee only). */
+  updateStatus: (concernId: number, update: ConcernStatusUpdate) => apiPost<StaffConcernDetail>(`/staff/concerns/${concernId}/status`, update),
 
   /** Queues another AI analysis (only offered when the service is configured). */
   requestAnalysis: (concernId: number) => apiPost<{ queued: boolean }>(`/staff/concerns/${concernId}/ai-analysis`),

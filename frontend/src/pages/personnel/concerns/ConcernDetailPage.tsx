@@ -5,6 +5,7 @@ import { Button, ButtonLink } from '../../../components/common/Button'
 import { Spinner } from '../../../components/common/Spinner'
 import { AiRecommendationPanel } from '../../../components/concerns/AiRecommendationPanel'
 import { ReviewDecisionForm } from '../../../components/concerns/ReviewDecisionForm'
+import { StatusUpdateForm } from '../../../components/concerns/StatusUpdateForm'
 import { ConcernProgress, StatusTimeline } from '../../../components/common/StatusTimeline'
 import { Alert } from '../../../components/feedback/Alert'
 import { useAsync } from '../../../hooks/useAsync'
@@ -58,6 +59,12 @@ function ConcernDetail({ concern, onChanged }: { concern: StaffConcernDetail; on
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-8">
+          {(concern.permissions.can_start_work || concern.permissions.can_resolve) && (
+            <Section title="Progress">
+              <StatusUpdateForm key={concern.status} concern={concern} onSaved={onChanged} onReload={onChanged} />
+            </Section>
+          )}
+
           <Section title="Concern">
             <dl className="border-t border-line">
               <Detail label="Barangay">{concern.barangay.barangay_name ?? '—'}</Detail>

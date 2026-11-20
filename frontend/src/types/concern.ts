@@ -100,7 +100,8 @@ export interface StaffConcernDetail {
     confirmed_by: string | null
     assigned_at: string
   } | null
-  permissions: { can_review: boolean; can_request_analysis: boolean }
+  /** can_start_work and can_resolve are true only for the current assignee, at the matching status. */
+  permissions: { can_review: boolean; can_request_analysis: boolean; can_start_work: boolean; can_resolve: boolean }
   submitted_at: string
   updated_at: string
   attachments: Array<{
@@ -142,6 +143,18 @@ export interface ReviewDecision {
   office_id: number | null
   personnel_id: number | null
   remarks: string | null
+}
+
+/**
+ * POST /api/v1/staff/concerns/{id}/status — by the current assignee only.
+ * remarks: the resolution remark, required to resolve and shown to the resident;
+ * internal_note: optional, staff only.
+ */
+export interface ConcernStatusUpdate {
+  status: 'in_progress' | 'resolved'
+  expected_status: ConcernStatus
+  remarks: string | null
+  internal_note: string | null
 }
 
 export interface StaffConcernFilters {
