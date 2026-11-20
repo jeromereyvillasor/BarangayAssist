@@ -24,7 +24,9 @@ Many details, such as the event types, date limits, and the wording shown to res
 | Administrative configuration: offices, staff accounts, personnel, routing destinations, categories, barangays | Implemented (Phase 5) |
 | AI-assisted concern classification, human review, initial assignment | Implemented (Phase 6). **No external AI provider is connected**, so concerns are classified by staff for now. |
 | Barangay event requests: submission (with documents), tracking, requester updates, staff review, decisions, internal notes | Implemented (Phase 7, commit `9c74b80`) |
-| Concern status updates after assignment (In Progress, Resolved), resolution notes, reassignment, reports | **Not implemented** (Phase 8) |
+| Concern status updates after assignment (In Progress, Resolved) by the current assignee, with a public resolution remark and private internal notes | Implemented (Phase 8, part 1, branch `feature/concern-status-lifecycle`) |
+| Municipality-wide automatic routing and assignment, workload dashboards, reports | **Not implemented** (Phase 8, specified in `docs/REQUIREMENTS_SPECIFICATION.md`) |
+| Reassignment, reopening resolved concerns | **Out of scope** for this release (decisions D12, D7) |
 | Email or SMS notifications | **Not implemented** |
 | ISO/IEC 25010 evaluation, user-acceptance testing | **Not done** |
 

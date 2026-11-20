@@ -33,22 +33,23 @@ Values and wording marked **[Interim]** are placeholders pending confirmation by
 - **The record:** each decision adds an internal history entry, and the AI row records who reviewed it and whether the decision matched.
 - **Changed in the meantime:** if the AI suggestion changed, or the concern was already assigned, the review is refused with `409`.
 
-### 1.4 After assignment: Not implemented
-These are **Phase 8, not implemented**:
-- status updates to **In Progress** and **Resolved**;
-- resolution notes;
+### 1.4 After assignment: status updates (Phase 8)
+- **Who:** only the **current assignee** (decision D5), through an active office membership and an active account. Administrators and Authorized Personnel who are not the assignee cannot change the status.
+- **Steps:** Assigned → **In Progress** (Start work) → **Resolved** (Mark as resolved), one step at a time. Skipped or backward steps are refused with `409`.
+- **Start work:** the resident sees the public remark "The responsible office has started working on your concern." **[Interim wording]**
+- **Resolve:** a resolution remark (10–1,000 characters) is required and **is shown to the resident** (D6). The entry is marked as the resolution.
+- **Internal note:** optional with either step, visible to staff only, never on public tracking.
+- **Final:** a resolved concern cannot be changed. Reopening is out of scope for this release (D7).
+- **Changed in the meantime:** the update carries the status the user saw. If the concern changed, it is refused with `409` and the user reloads.
+- **Staff page:** the assignee sees a "Progress" section with the next allowed action and a confirmation dialog.
+
+**Still not implemented:**
 - reassignment (out of scope for this release, decision D12);
 - reports.
 
-Assigned Personnel can currently view their assigned concerns only.
-
-**Planned (not implemented):** `REQUIREMENTS_SPECIFICATION.md` specifies the next stage. The decisions confirmed on 2026-11-17 are:
-- only the current assignee will move a concern from Assigned to In Progress to Resolved;
-- the resolution remark will be shown to the resident, and an optional internal note stays private;
-- reopening and reassignment are out of scope for this release;
-- routing will use municipality-wide rules only, without deleting existing barangay-specific rules.
-
-Automatic assignment, dashboards, Event Suggestions, and the Deferred status are also specified there. Items marked PROPOSED or PENDING APPROVAL in that document are not decided yet. Until they are built, this document describes the current behaviour.
+**Planned (not implemented):** `REQUIREMENTS_SPECIFICATION.md` specifies the rest of the next stage, including:
+- routing by municipality-wide rules only, without deleting existing barangay-specific rules (confirmed);
+- automatic assignment, dashboards, Event Suggestions, and the Deferred status. Items marked PROPOSED or PENDING APPROVAL in that document are not decided yet. Until they are built, this document describes the current behaviour.
 
 ### 1.5 Tracking (public)
 - **How:** the reference number plus the mobile number used.

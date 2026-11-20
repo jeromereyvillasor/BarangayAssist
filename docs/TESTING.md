@@ -19,10 +19,10 @@ vendor/bin/pint --test        # code style
 - **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-11): 576 tests, 5,560 assertions, all passing. Pint passes.**
+**Latest result (2026-11-17): 621 tests, 5,793 assertions, all passing. Pint passes.**
 
 Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` covers the deprecated `/api` alias:
-- route parity (47 routes under each prefix, with the same methods, actions, and middleware);
+- route parity (48 routes under each prefix, with the same methods, actions, and middleware);
 - the `Deprecation` and `Link` headers on legacy success and error responses, and their absence under `/api/v1`;
 - Sanctum sign-in through v1, shared rate limits, attachment URLs and downloads, and the JSON `404` for unknown versions.
 
@@ -30,16 +30,17 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
 
 | Area | Folder | Tests | Assertions |
 |---|---|---|---|
-| Authentication, authorization, public API, API response contract, API versioning, overview, isolation, commands | `tests/Feature/*.php` | 79 | 1,382 |
+| Authentication, authorization, public API, API response contract, API versioning, overview, isolation, commands | `tests/Feature/*.php` | 79 | 1,407 |
 | Administrative configuration (Phase 5) | `tests/Feature/Admin` | 60 | 594 |
 | AI components: sanitizer, response checks, provider binding | `tests/Feature/Ai` | 31 | 84 |
 | Citizen concerns: submission, tracking, staff access (Phase 4) | `tests/Feature/Concerns` | 57 | 369 |
 | AI-assisted classification, review, initial assignment (Phase 6) | `tests/Feature/Review` | 42 | 410 |
 | Event requests (Phase 7) | `tests/Feature/EventRequests` | 99 | 672 |
-| Model factories | `tests/Feature/Factories` | 45 | 1,158 |
+| Model factories | `tests/Feature/Factories` | 46 | 1,171 |
 | List filtering and query counts | `tests/Feature/Filtering` | 41 | 328 |
 | List sorting | `tests/Feature/Sorting` | 111 | 398 |
 | Security hardening (CP-07) | `tests/Feature/Security` | 11 | 165 |
+| Concern status lifecycle (Phase 8) | `tests/Feature/Lifecycle` | 44 | 195 |
 
 **List filtering (`tests/Feature/Filtering`):**
 - `ListFilteringTest`:
@@ -57,6 +58,16 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
   - the end-date comparison (a plain `<=` misses the last day on SQLite, where dates carry `00:00:00`);
   - the `true`/`false` handling;
   - two eager loads.
+
+**Concern status lifecycle (`tests/Feature/Lifecycle/ConcernStatusLifecycleTest.php`):**
+- **Allowed steps:** Start work and Resolve by the assignee; the public in-progress entry; the public resolution entry with `is_resolution`; the private internal note; the full lifecycle through the API; an Authorized Personnel account that is the current assignee.
+- **Refused steps (`409`):** skipping to Resolved, starting work twice, any change after Resolved, and a stale `expected_status`. Nothing is written when refused.
+- **Validation (`422`):** status and expected status values, remarks refused when starting work, resolution remarks required (missing, only spaces, too short, too long, not text), note length, and the 10 and 1,000 character limits accepted.
+- **Authorization (`403`, D5):** Administrators, Authorized Personnel, and other Assigned Personnel who are not the assignee; residents; guests (`401`); a former assignee; an inactive office membership; an inactive account (also checked in the policy); a role that is no longer assignable; authorization before validation; the assignee check repeated inside the service.
+- **Detail permissions:** `can_start_work` and `can_resolve` only for the assignee at the matching status, never for reviewers or through an inactive membership.
+- **Visibility (D6):** public tracking shows the in-progress wording and the resolution remark, never the internal note; staff see the note marked internal.
+- **Versioning:** the legacy `/api` alias with its `Deprecation` and `Link` headers, and no `Deprecation` header under `/api/v1`.
+- **Mutation check (2026-11-17):** 13 of 13 caught: skipped step allowed, assignee not checked, inactive membership allowed, role not checked, inactive account allowed by the policy, resolution remark made internal, internal note made public, resolution flag not set, `expected_status` ignored, no re-check under the lock, remarks accepted when starting work, resolution remarks optional, and permission flags that ignore the policy.
 
 **Security hardening (`tests/Feature/Security`):**
 - `RecordAccessAndExposureTest`:
@@ -107,7 +118,7 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
 | `UserFactory` | Active Authorized Personnel account with a random password | `role($roleKey)` |
 | `OfficeFactory` | Active municipal office named "Test Office …" | `inBarangay($barangay)`, `inactive()` |
 | `PersonnelFactory` | Assigned Personnel account in a new test office | `inOffice($office)`, `inactive()` |
-| `ConcernFactory` | Submitted concern with the initial public history entry | `forReview($reviewer, $category)`, `assigned($personnel, $reviewer)` |
+| `ConcernFactory` | Submitted concern with the initial public history entry | `forReview($reviewer, $category)`, `assigned($personnel, $reviewer)`, `inProgress($personnel, $reviewer)`, `resolved($personnel, $reviewer, $remarks)` |
 | `EventRequestFactory` | Submitted event request with the initial public history entry | `underReview()`, `forRevision()`, `approved()`, `rejected()` (each takes an optional reviewer and remarks), `otherType($description)` |
 
 - **Same records as the real workflow:**
@@ -140,7 +151,7 @@ npx oxlint                              # lint
 npm run build                           # production build
 ```
 
-Latest result (2026-11-11): TypeScript passes, oxlint exits 0, and the build succeeds.
+Latest result (2026-11-17): TypeScript passes, oxlint exits 0, and the build succeeds.
 
 ## 3. Isolated HTTP scripts (`backend/tests/Http`)
 
@@ -153,11 +164,11 @@ bash backend/tests/Http/isolated-ai-review-flow.sh      # port 8013
 bash backend/tests/Http/isolated-event-request-flow.sh  # port 8017
 ```
 
-| Script | What it covers | Latest result (2026-11-11) |
+| Script | What it covers | Latest result (2026-11-17) |
 |---|---|---|
 | Concern flow | Submission, photo handling, tracking, staff access | 26 / 26 |
 | Configuration flow | Offices, accounts, personnel, routing, categories, barangays, sessions | 47 / 47 |
-| AI review flow | Queued analysis with the test-only fake classifier, review, initial assignment, privacy, logs | 57 / 57 |
+| AI review flow | Queued analysis with the test-only fake classifier, review, initial assignment, the status lifecycle (current assignee only, refused steps, public resolution, private notes, the legacy alias), privacy, logs | 74 / 74 |
 | Event request flow | All 9 endpoints: CSRF, validation, uploads, duplicates, tracking privacy, every role, downloads, decisions, notes, requester update, sessions, lockout, rate limits, mass-assignment / SQL-like / file-name probes | 68 / 68 |
 
 ## 4. Manual verification scripts (`backend/tests/Manual`)
@@ -168,7 +179,7 @@ These are **run by hand** and are not part of the automated suite. They cover wh
 |---|---|
 | `mysql/run-migration-verify.sh`: the Phase 7 migration on MySQL 8.4.3 (temporary database `barangayassist_p7_verify`) | All checks pass: apply, 8-value enum, `is_public` definition, rows kept, rollback refused while internal notes exist, rollback restores the exact schema, re-runs after simulated partial failures, keys and indexes intact |
 | `mysql/run-concurrency.sh`: concurrency on MySQL 8.4.3 (temporary database `barangayassist_p7_concurrency`, REPEATABLE-READ, database cache store) | All checks pass (see below) |
-| `browser/phase6-review-stack.sh`: Phase 6 screens in headless Edge on an isolated stack | 21 / 21 (2026-11-11) |
+| `browser/phase6-review-stack.sh`: Phase 6 screens and the Phase 8 status actions in headless Edge on an isolated stack | 32 / 32 (2026-11-17) |
 | `browser/phase7-event-request-stack.sh`: Phase 7 screens in headless Edge on an isolated stack | 39 / 39 (2026-11-11) |
 
 **Concurrency results:**

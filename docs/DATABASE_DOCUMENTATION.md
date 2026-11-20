@@ -92,7 +92,7 @@ Human-confirmed assignments. A re-assignment adds a new row and sets `is_current
 - **PK:** `assignment_id`
 - **FK:** `concern_id` → `concerns`, `assigned_personnel_id` → `personnel`, `confirmed_by` → `users`
 - **Columns:** `remarks`, `is_current`, `assigned_at`
-- **Use (Phase 6):** the initial assignment is created only by a reviewer's confirmation, with `confirmed_by` set to that reviewer and the reviewer's remarks in `remarks`. One current assignment per concern is enforced in code under a row lock. Reassignment is Phase 8.
+- **Use (Phase 6):** the initial assignment is created only by a reviewer's confirmation, with `confirmed_by` set to that reviewer and the reviewer's remarks in `remarks`. One current assignment per concern is enforced in code under a row lock. Reassignment is out of scope for this release (decision D12).
 
 ### 11. `concern_status_history`
 Every concern status change, progress note, and resolution note.
@@ -100,6 +100,7 @@ Every concern status change, progress note, and resolution note.
 - **FK:** `concern_id` → `concerns`, `updated_by` → `users` (NULL for system entries)
 - **Columns:** `previous_status`, `new_status`, `remarks`, `is_resolution`, `is_public`, `updated_at`
 - **Use (Phase 6):** the system adds a public `submitted → for_review` entry after the first analysis outcome (or a reviewer does, when classifying first). Each review decision adds an internal entry (`is_public = 0`, `for_review → for_review`) that records the decision, whether it matched the AI suggestion, and the remarks. The initial assignment adds a public `for_review → assigned` entry. Public remarks use neutral interim wording.
+- **Use (Phase 8):** the current assignee adds a public `assigned → in_progress` entry (interim wording) and a public `in_progress → resolved` entry carrying the resolution remark, with `is_resolution = 1`. An optional internal note is a separate entry with `is_public = 0` and the same `previous_status` and `new_status` (no status change). No schema change was needed.
 
 ### 12. `event_requests`
 Barangay event and activity requests. This table is independent of concerns and is never processed by AI.

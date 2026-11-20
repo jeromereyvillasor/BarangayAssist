@@ -29,6 +29,7 @@ The roles come from the research document. Which LGU and barangay personnel rece
 | See the AI suggestion on a concern | — | ✓ (with provider and unavailable reason) | ✓ (same) | ✓ read-only, without provider or reason |
 | Confirm a classification and make the initial assignment | — | ✓ | ✓ | — |
 | Request another AI analysis | — | ✓ | ✓ | — |
+| Move a concern to In Progress or Resolved | — | — | ✓ only when they are the current assignee (possible through manual assignment) | ✓ only for concerns currently assigned to them, through an active office membership |
 | View, filter, and open event requests | — | ✓ all | ✓ all | — |
 | Download event request documents | — | ✓ | ✓ | — |
 | Record event request decisions | — | ✓ | ✓ | — |
@@ -45,7 +46,7 @@ Administrators and Authorized Personnel review **municipality-wide**. Restrictin
    - `active` (account status `active`; inactive and locked accounts are refused);
    - `role:<keys>` on each route group. Staff routes allow the three staff roles. Event request review routes allow `administrator,authorized_personnel`. Configuration routes allow `administrator`.
 2. **Policies:**
-   - `ConcernPolicy` (view, review, request analysis, download photo);
+   - `ConcernPolicy` (view, review, request analysis, download photo, update status). `updateStatus` allows only the current assignee: an active account, an assignable role, and an active office membership holding the current assignment (decision D5);
    - `EventRequestPolicy` (view, decide, add note, download document);
    - the administrator-only policies for configuration records;
    - `UserPolicy`, under which only Authorized and Assigned Personnel accounts can be edited from the web.
