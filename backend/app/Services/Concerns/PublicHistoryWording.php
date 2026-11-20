@@ -12,4 +12,7 @@ final class PublicHistoryWording
     public const UNDER_REVIEW = 'Your concern is now under review.';
 
     public const ASSIGNED = 'Your concern has been assigned to the responsible office.';
+
+    /** Phase 8 (ST-5), interim wording pending LGU confirmation (D19). */
+    public const IN_PROGRESS = 'The responsible office has started working on your concern.';
 }

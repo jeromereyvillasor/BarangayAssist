@@ -31,8 +31,9 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  *   Every saved decision adds an internal history entry, so earlier decisions
  *   stay traceable.
  * - An initial assignment needs a usable destination and personnel who may be
- *   assigned to that office (RoutingConfigurationService). Reassignment and
- *   later statuses belong to Phase 8.
+ *   assigned to that office (RoutingConfigurationService). Later statuses are
+ *   set by ConcernStatusService (Phase 8); reassignment is out of scope for
+ *   this release (D12).
  *
  * Everything runs in one transaction with the concern row locked; a changed
  * AI suggestion or an existing assignment is answered with 409.
