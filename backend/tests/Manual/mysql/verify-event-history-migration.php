@@ -166,7 +166,7 @@ $baseline = collect(glob(base_path('database/migrations/*.php')))
     ->map(fn ($f) => 'database/migrations/'.basename($f))->values()->all();
 [$code, $out] = artisan('migrate', ['--path' => $baseline]);
 check('1. project migrations (without the new one) run on the temporary database', $code === 0 && status() === 'pending', $out);
-check('   all 21 earlier migrations recorded in batch 1', DB::table('migrations')->where('batch', 1)->count() === 21);
+check('   all '.count($baseline).' other migrations recorded in batch 1', DB::table('migrations')->where('batch', 1)->count() === count($baseline));
 
 $schemaBefore = createTable();
 $keysBefore = keysAndIndexes();
