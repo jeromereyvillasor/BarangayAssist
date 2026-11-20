@@ -19,6 +19,7 @@ use App\Services\RoutingConfigurationService;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\Sanctum;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Admin\AdminTestCase;
@@ -116,6 +117,40 @@ class ModelFactoryTest extends AdminTestCase
         $assignee = $concern->currentAssignment->personnel;
         $this->assertTrue($assignee->user->hasRole(Role::ASSIGNED_PERSONNEL));
         $this->assertSame($assignee->office_id, $concern->office_id);
+    }
+
+    public function test_the_in_progress_and_resolved_states_match_the_status_service(): void
+    {
+        $assignee = Personnel::factory()->create();
+        $inProgress = Concern::factory()->inProgress($assignee)->create()->fresh();
+        $resolved = Concern::factory()->resolved($assignee, remarks: 'The canal was cleared by the sanitation team.')->create()->fresh();
+
+        $this->assertSame('in_progress', $inProgress->status);
+        $this->assertSame(['submitted', 'for_review', 'assigned', 'in_progress'], $inProgress->statusHistory->pluck('new_status')->all());
+        $start = $inProgress->statusHistory->last();
+        $this->assertSame(['assigned', PublicHistoryWording::IN_PROGRESS, true, false, $assignee->user_id], [
+            $start->previous_status, $start->remarks, $start->is_public, $start->is_resolution, $start->updated_by,
+        ]);
+
+        $this->assertSame('resolved', $resolved->status);
+        $this->assertSame(['submitted', 'for_review', 'assigned', 'in_progress', 'resolved'], $resolved->statusHistory->pluck('new_status')->all());
+        $end = $resolved->statusHistory->last();
+        $this->assertSame(['in_progress', 'The canal was cleared by the sanitation team.', true, true, $assignee->user_id], [
+            $end->previous_status, $end->remarks, $end->is_public, $end->is_resolution, $end->updated_by,
+        ]);
+        $this->assertSame(1, $resolved->statusHistory->where('is_resolution', true)->count());
+
+        // Both stay with the same current assignee, who still sees them.
+        foreach ([$inProgress, $resolved] as $concern) {
+            $this->assertSame($assignee->personnel_id, $concern->currentAssignment->assigned_personnel_id);
+            $this->assertTrue(Concern::visibleTo($assignee->user)->whereKey($concern->concern_id)->exists());
+        }
+
+        // A factory in-progress concern can be resolved through the real API.
+        Sanctum::actingAs($assignee->user);
+        $this->postJson("/api/v1/staff/concerns/{$inProgress->concern_id}/status", [
+            'status' => 'resolved', 'expected_status' => 'in_progress', 'remarks' => 'The streetlight was replaced.',
+        ])->assertOk()->assertJsonPath('data.status', 'resolved');
     }
 
     public function test_many_factory_concerns_get_unique_reference_numbers(): void
