@@ -9,8 +9,9 @@
 # processes them with a queue worker that is checked to be connected to the
 # scratch database before it runs. Covers submission, queued analysis, the
 # reviewer and Assigned Personnel views, stale suggestions, the remarks rule,
-# initial assignment, manual classification, re-analysis, public tracking
-# privacy, and logs without resident text.
+# initial assignment, the Phase 8 status lifecycle (current assignee only,
+# public resolution remark, private internal notes), manual classification,
+# re-analysis, public tracking privacy, and logs without resident text.
 #
 # Isolation: same guarantees as isolated-concern-flow.sh. Database, uploads,
 # cache, sessions, and compiled views live in a temp directory; logs go to
@@ -171,6 +172,30 @@ expect "assigned personnel cannot review" "" "$(echo "$WORKER_VIEW" | json data.
 TRACK_A="$(track "$REF_A")"
 expect "resident sees the assignment" "assigned|Test Municipal Office|3" "$(echo "$TRACK_A" | json data.status)|$(echo "$TRACK_A" | json data.assigned_office)|$(echo "$TRACK_A" | jcount data.timeline)"
 expect "resident view has no internal remarks, staff names, or AI details" 0 "$(echo "$TRACK_A" | grep -ci 'classification confirmed\|Isolated Field Worker\|Isolated Test Reviewer\|fake\|suggest')"
+
+# ---------------------------------------------------- status lifecycle (Phase 8, D5 to D7)
+STATUS_URL="$BASE/api/v1/staff/concerns/${A_ID}/status"
+status_code() { code "$1" -X POST -H 'Content-Type: application/json' -d "$2" "${3:-$STATUS_URL}"; }
+expect "the assignee is offered Start work only" "1|" "$(echo "$WORKER_VIEW" | json data.permissions.can_start_work)|$(echo "$WORKER_VIEW" | json data.permissions.can_resolve)"
+expect "the reviewer is offered no status action" "|" "$(as reviewer "$BASE/api/v1/staff/concerns/${A_ID}" | php -r '$p = json_decode(stream_get_contents(STDIN), true)["data"]["permissions"]; echo ($p["can_start_work"] ? 1 : "")."|".($p["can_resolve"] ? 1 : "");')"
+expect "the reviewer cannot change the status" 403 "$(status_code reviewer '{"status":"in_progress","expected_status":"assigned"}')"
+expect "administrator sign-in for the status checks" 200 "$(sign_in lifecycle_admin admin@isolated.test "$ADMIN_PW")"
+expect "administrators cannot change the status" 403 "$(status_code lifecycle_admin '{"status":"in_progress","expected_status":"assigned"}')"
+expect "the legacy alias refuses the reviewer the same way" 403 "$(status_code reviewer '{"status":"in_progress","expected_status":"assigned"}' "$BASE/api/staff/concerns/${A_ID}/status")"
+expect "the legacy alias carries the Deprecation header" 1 "$(as reviewer -D - -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"status":"in_progress","expected_status":"assigned"}' "$BASE/api/staff/concerns/${A_ID}/status" | grep -ci '^deprecation: @')"
+expect "skipping straight to Resolved is refused" 409 "$(status_code worker '{"status":"resolved","expected_status":"assigned","remarks":"Skipping the in-progress step."}')"
+STARTED="$(send worker POST "/api/v1/staff/concerns/${A_ID}/status" '{"status":"in_progress","expected_status":"assigned","internal_note":"Crew scheduled for Tuesday (internal only)."}')"
+expect "the assignee starts work" "in_progress||1" "$(echo "$STARTED" | json data.status)|$(echo "$STARTED" | json data.permissions.can_start_work)|$(echo "$STARTED" | json data.permissions.can_resolve)"
+expect "a stale expected status is refused" 409 "$(status_code worker '{"status":"in_progress","expected_status":"assigned"}')"
+expect "resolving without a remark is refused" "Describe how the concern was resolved. The resident will see this." "$(send worker POST "/api/v1/staff/concerns/${A_ID}/status" '{"status":"resolved","expected_status":"in_progress"}' | json errors.remarks.0)"
+RESOLVED="$(send worker POST "/api/v1/staff/concerns/${A_ID}/status" '{"status":"resolved","expected_status":"in_progress","remarks":"The damaged post was replaced and the light works again.","internal_note":"Spare post taken from the warehouse (internal only)."}')"
+expect "the assignee resolves the concern" "resolved||" "$(echo "$RESOLVED" | json data.status)|$(echo "$RESOLVED" | json data.permissions.can_start_work)|$(echo "$RESOLVED" | json data.permissions.can_resolve)"
+expect "a resolved concern cannot be changed" 409 "$(status_code worker '{"status":"in_progress","expected_status":"resolved"}')"
+expect "the history has two private notes and one resolution entry" "2|1" "$(dbq "echo App\Models\ConcernStatusHistory::where('concern_id', ${A_ID})->where('is_public', false)->whereIn('new_status', ['in_progress', 'resolved'])->count().'|'.App\Models\ConcernStatusHistory::where('concern_id', ${A_ID})->where('is_resolution', true)->count();")"
+TRACK_A="$(track "$REF_A")"
+expect "resident sees the resolution remark" "resolved|5|The damaged post was replaced and the light works again.|1" "$(echo "$TRACK_A" | json data.status)|$(echo "$TRACK_A" | jcount data.timeline)|$(echo "$TRACK_A" | json data.timeline.4.remarks)|$(echo "$TRACK_A" | json data.timeline.4.is_resolution)"
+expect "resident sees the interim in-progress wording" "The responsible office has started working on your concern." "$(echo "$TRACK_A" | json data.timeline.3.remarks)"
+expect "resident never sees internal notes or staff names" 0 "$(echo "$TRACK_A" | grep -ci 'internal only\|warehouse\|Isolated Field Worker')"
 
 # ----------------------------------------------------- no category: manual classification
 DETAIL_B="$(as reviewer "$BASE/api/v1/staff/concerns/${B_ID}")"
