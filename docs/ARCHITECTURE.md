@@ -3,7 +3,10 @@
 This document describes BarangayAssist **as it is currently implemented**. The current state is:
 - Phases 1–6 are committed.
 - Phase 7 (event requests) is implemented and committed (`9c74b80`).
-- Phase 8 is in progress: the concern status lifecycle (Assigned → In Progress → Resolved, by the current assignee) is implemented on `feature/concern-status-lifecycle`. Routing, automatic assignment, dashboards, and reports are not implemented yet; see `REQUIREMENTS_SPECIFICATION.md`.
+- Phase 8 is in progress:
+  - the concern status lifecycle (Assigned → In Progress → Resolved, by the current assignee) is merged (pull request #9);
+  - assignment integrity is implemented on `feature/assignment-integrity`. `ConcernReviewService` is the only code that creates assignments. It locks rows in a fixed order (the concern, then the office, the personnel record, and the accounts by ascending `user_id`), and the database guard M2 allows one current assignment per concern;
+  - routing, automatic assignment, dashboards, and reports are not implemented yet; see `REQUIREMENTS_SPECIFICATION.md`.
 
 The system has been run only in local development (Laragon on Windows); **no production deployment has been done**.
 

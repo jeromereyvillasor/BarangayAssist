@@ -11,8 +11,11 @@ use App\Models\Office;
 use App\Models\Personnel;
 use App\Models\User;
 use App\Services\RoutingConfigurationService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
@@ -36,10 +39,18 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  *   this release (D12).
  *
  * Everything runs in one transaction with the concern row locked; a changed
- * AI suggestion or an existing assignment is answered with 409.
+ * AI suggestion or an existing assignment is answered with 409. An assignment
+ * also locks the office, personnel, and account rows it depends on and checks
+ * them again under the lock (assignment integrity, REQUIREMENTS_SPECIFICATION.md
+ * D9). The database refuses a second current assignment as well (migration M2);
+ * that refusal is answered with the same 409.
  */
 class ConcernReviewService
 {
+    public const ALREADY_ASSIGNED = 'This concern has already been assigned. Its classification can no longer be changed here.';
+
+    public const REVIEWER_NOT_ALLOWED = 'Your account can no longer assign concerns.';
+
     public function __construct(private readonly RoutingConfigurationService $routing) {}
 
     /**
@@ -47,11 +58,26 @@ class ConcernReviewService
      */
     public function review(Concern $concern, User $reviewer, array $data): Concern
     {
+        try {
+            return $this->reviewLocked($concern, $reviewer, $data);
+        } catch (UniqueConstraintViolationException) {
+            // The database guard (uq_assignments_current_concern, migration M2) refused a
+            // second current assignment. Not expected while the concern row is locked; it is
+            // answered like the check below, so the client sees the standard 409.
+            throw new ConflictHttpException(self::ALREADY_ASSIGNED);
+        }
+    }
+
+    /**
+     * @param  array{ai_id: ?int, category_id: int, office_id?: ?int, personnel_id?: ?int, remarks?: ?string}  $data
+     */
+    private function reviewLocked(Concern $concern, User $reviewer, array $data): Concern
+    {
         return DB::transaction(function () use ($concern, $reviewer, $data) {
             $concern = Concern::whereKey($concern->concern_id)->lockForUpdate()->firstOrFail();
 
             if (! in_array($concern->status, ConcernClassificationService::ANALYSABLE_STATUSES, true) || $concern->currentAssignment()->exists()) {
-                throw new ConflictHttpException('This concern has already been assigned. Its classification can no longer be changed here.');
+                throw new ConflictHttpException(self::ALREADY_ASSIGNED);
             }
 
             $latestAi = AiClassification::where('concern_id', $concern->concern_id)->orderByDesc('ai_id')->lockForUpdate()->first();
@@ -74,12 +100,7 @@ class ConcernReviewService
                     throw ValidationException::withMessages(['office_id' => 'This office is not a configured routing destination for this category and barangay.']);
                 }
 
-                $personnel = Personnel::with(['user.role', 'office'])->find((int) $data['personnel_id']);
-                $problem = RoutingConfigurationService::assignmentProblem($personnel, $officeId);
-                if ($problem !== null) {
-                    throw ValidationException::withMessages(['personnel_id' => $problem]);
-                }
-                $office = Office::findOrFail($officeId);
+                [$office, $personnel] = $this->lockAssignmentParties($concern, $officeId, (int) $data['personnel_id'], $reviewer);
             }
 
             $outcome = $this->compare($latestAi, $categoryId, $officeId, $personnel?->personnel_id);
@@ -122,6 +143,48 @@ class ConcernReviewService
 
             return $concern;
         });
+    }
+
+    /**
+     * Locks the records an assignment depends on and checks them as they are now
+     * (REQUIREMENTS_SPECIFICATION.md D9 and SEC-2). The concern row is already locked;
+     * then the office, the personnel record, and the reviewer's and assignee's accounts,
+     * the accounts in ascending user_id order (ConcernStatusService also locks the concern
+     * row before an account row). Locking reads see the latest committed values, so an
+     * account, membership, or office deactivated a moment ago is refused, and one being
+     * deactivated at this moment waits until the assignment is committed.
+     *
+     * @return array{0: Office, 1: Personnel}
+     */
+    private function lockAssignmentParties(Concern $concern, int $officeId, int $personnelId, User $reviewer): array
+    {
+        $office = Office::whereKey($officeId)->lockForUpdate()->first();
+        $personnel = Personnel::whereKey($personnelId)->lockForUpdate()->first();
+
+        $users = User::with('role')
+            ->whereIn('user_id', array_values(array_unique(array_filter([$reviewer->user_id, $personnel?->user_id]))))
+            ->orderBy('user_id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('user_id');
+
+        // The reviewer may have been deactivated, or lost the reviewer role, since the request was authorized.
+        $currentReviewer = $users->get($reviewer->user_id);
+        if ($currentReviewer === null || ! $currentReviewer->isActive() || Gate::forUser($currentReviewer)->denies('review', $concern)) {
+            throw new AccessDeniedHttpException(self::REVIEWER_NOT_ALLOWED);
+        }
+
+        if ($personnel !== null) {
+            $personnel->setRelation('user', $users->get($personnel->user_id));
+            $personnel->setRelation('office', (int) $personnel->office_id === $officeId ? $office : Office::whereKey($personnel->office_id)->first());
+        }
+
+        $problem = RoutingConfigurationService::assignmentProblem($personnel, $officeId);
+        if ($problem !== null) {
+            throw ValidationException::withMessages(['personnel_id' => $problem]);
+        }
+
+        return [$office, $personnel];
     }
 
     /** "confirmed", "modified", or null when there is no usable AI suggestion. */

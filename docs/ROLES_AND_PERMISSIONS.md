@@ -72,6 +72,8 @@ A personnel record can receive a concern assignment only when **all** of these h
 
 Personnel linked to an administrator account are not assignable. Administrators keep review and configuration access without becoming operational assignees.
 
+**Checked at the moment of assignment (2026-11-21).** These rules, and the reviewer's own permission, are checked again under row locks inside the assignment transaction. An account, membership, or office deactivated while the request runs is refused, and a reviewer deactivated or moved to another role meanwhile gets `403`. Only the review workflow (`ConcernReviewService`) creates assignments; no other endpoint or service writes them, and a saved assignment is never rewritten or deleted.
+
 ## Residents and requesters
 
 Residents and organizers never sign in. They prove a submission is theirs with **the reference number plus the mobile number used when submitting**:

@@ -2,7 +2,9 @@
 
 - **Database:** `barangayassist_db`
 - **Engine:** MySQL 8, InnoDB, `utf8mb4_unicode_ci`
-- **Schema source of truth:** the Laravel migrations in `backend/database/migrations/` (22 in total). The 17 application tables are defined in the baseline migrations `2026_11_03_100001` to `100017`. One ordinary migration changes them afterwards: `2026_11_05_100001_add_visibility_to_event_request_history` (Phase 7, see table 13).
+- **Schema source of truth:** the Laravel migrations in `backend/database/migrations/` (23 in total). The 17 application tables are defined in the baseline migrations `2026_11_03_100001` to `100017`. Two ordinary migrations change them afterwards:
+  - `2026_11_05_100001_add_visibility_to_event_request_history` (Phase 7, see table 13), applied to `barangayassist_db`;
+  - `2026_11_21_100001_add_current_assignment_guard_to_assignments` (Phase 8, migration M2, see table 10), **not applied** to `barangayassist_db`.
 - **Size:** 25 tables (17 application tables plus 8 framework tables) and 29 foreign keys.
 - **Initial data:** the idempotent seeders in `backend/database/seeders/` (`RoleSeeder`, `BarangaySeeder`, `ConcernCategorySeeder`).
 - **Models:** `backend/app/Models/`. There is one Eloquent model per application table, with the relationships described below.
@@ -92,7 +94,28 @@ Human-confirmed assignments. A re-assignment adds a new row and sets `is_current
 - **PK:** `assignment_id`
 - **FK:** `concern_id` → `concerns`, `assigned_personnel_id` → `personnel`, `confirmed_by` → `users`
 - **Columns:** `remarks`, `is_current`, `assigned_at`
-- **Use (Phase 6):** the initial assignment is created only by a reviewer's confirmation, with `confirmed_by` set to that reviewer and the reviewer's remarks in `remarks`. One current assignment per concern is enforced in code under a row lock. Reassignment is out of scope for this release (decision D12).
+- **Use (Phase 6):** the initial assignment is created only by a reviewer's confirmation, with `confirmed_by` set to that reviewer and the reviewer's remarks in `remarks`. Reassignment is out of scope for this release (decision D12).
+- **One current assignment per concern (Phase 8, D9):**
+  - **In code:** the review locks the concern row and refuses a concern that already has a current assignment. It then locks the office, personnel, and account rows and checks them again.
+  - **In the database (migration M2, `2026_11_21_100001_add_current_assignment_guard_to_assignments`):**
+    - **MySQL:** a **virtual** generated column `current_concern_id` = `IF(is_current = 1, concern_id, NULL)` with the unique index `uq_assignments_current_concern`. Historical rows have NULL there, so they are unlimited. The column must be virtual: MySQL refuses a stored generated column on `concern_id` because `fk_assignments_concern` cascades (error 1215).
+    - **SQLite (tests):** the partial unique index `uq_assignments_current_concern` on `concern_id` `WHERE is_current = 1`.
+  - **Migration safety:** the migration refuses, changing nothing, when duplicates exist, and lists the concern IDs. Running it again is harmless. Its rollback removes only the index and column; rows are never changed. Verified on a temporary MySQL 8.4.3 database (`backend/tests/Manual/mysql/run-assignment-integrity.sh`).
+  - **Before applying it to `barangayassist_db`** (separate approval needed), run this read-only check; it must return no rows:
+
+    ```sql
+    -- Read only. Lists every concern with more than one current assignment.
+    -- An empty result means migration M2 can be applied.
+    SELECT concern_id,
+           COUNT(*) AS current_assignments,
+           GROUP_CONCAT(assignment_id ORDER BY assignment_id) AS assignment_ids
+    FROM assignments
+    WHERE is_current = 1
+    GROUP BY concern_id
+    HAVING COUNT(*) > 1
+    ORDER BY concern_id;
+    ```
+- **History:** through the `Assignment` model, a saved assignment can only be ended (`is_current` from 1 to 0). Changing its concern, personnel, reviewer, remarks, or time, making it current again, or deleting it is refused. The cascading delete from `concerns` still applies at the database level, but no endpoint deletes concerns.
 
 ### 11. `concern_status_history`
 Every concern status change, progress note, and resolution note.

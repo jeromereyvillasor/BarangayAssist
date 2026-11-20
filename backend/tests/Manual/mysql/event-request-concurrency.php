@@ -209,7 +209,8 @@ if (config('cache.default') !== 'database') {
 
 Artisan::call('migrate', ['--force' => true]);
 Artisan::call('db:seed', ['--force' => true]);
-check('temporary database migrated (22 migrations) and seeded', DB::table('migrations')->count() === 22 && DB::table('barangays')->count() === 36);
+$migrationFiles = count(glob(base_path('database/migrations/*.php')));
+check("temporary database migrated ({$migrationFiles} migrations) and seeded", DB::table('migrations')->count() === $migrationFiles && DB::table('barangays')->count() === 36);
 $roleId = Role::where('role_key', 'authorized_personnel')->value('role_id');
 $r1 = User::create(['role_id' => $roleId, 'full_name' => 'Concurrency Reviewer One', 'email' => 'one@concurrency.test', 'password_hash' => bin2hex(random_bytes(8)), 'account_status' => 'active']);
 $r2 = User::create(['role_id' => $roleId, 'full_name' => 'Concurrency Reviewer Two', 'email' => 'two@concurrency.test', 'password_hash' => bin2hex(random_bytes(8)), 'account_status' => 'active']);
