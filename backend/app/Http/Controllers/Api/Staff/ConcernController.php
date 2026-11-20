@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Gate;
 
 /**
  * Staff access to citizen concerns (Phase 4). Review, classification, and
- * initial assignment are in ConcernReviewController (Phase 6); later status
- * changes belong to Phase 8.
+ * initial assignment are in ConcernReviewController (Phase 6); status updates
+ * after assignment are in ConcernStatusController (Phase 8).
  */
 class ConcernController extends Controller
 {

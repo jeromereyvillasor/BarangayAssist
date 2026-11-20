@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Concern;
 use App\Services\Concerns\ConcernClassificationService;
+use App\Services\Concerns\ConcernStatusService;
 use App\Support\ApiVersion;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -41,6 +42,8 @@ class StaffConcernDetailResource extends JsonResource
         $user = $request->user();
         $classification = app(ConcernClassificationService::class);
         $awaitingReview = in_array($this->status, ConcernClassificationService::ANALYSABLE_STATUSES, true) && $assignment === null;
+        $nextStatus = ConcernStatusService::nextStatus($this->status);
+        $canUpdateStatus = $nextStatus !== null && (bool) $user?->can('updateStatus', $this->resource);
 
         return [
             'concern_id' => $this->concern_id,
@@ -75,6 +78,9 @@ class StaffConcernDetailResource extends JsonResource
                 'can_request_analysis' => (bool) $user?->can('requestAnalysis', $this->resource)
                     && $classification->classifierAvailable()
                     && $classification->analysisBlocker($this->resource) === null,
+                // Phase 8: only the current assignee (ConcernPolicy::updateStatus), one step at a time.
+                'can_start_work' => $canUpdateStatus && $nextStatus === 'in_progress',
+                'can_resolve' => $canUpdateStatus && $nextStatus === 'resolved',
             ],
             'submitted_at' => $this->submitted_at?->toAtomString(),
             'updated_at' => $this->updated_at?->toAtomString(),

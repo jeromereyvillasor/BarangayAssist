@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\PublicLookupController;
 use App\Http\Controllers\Api\Staff\ConcernAttachmentController;
 use App\Http\Controllers\Api\Staff\ConcernController;
 use App\Http\Controllers\Api\Staff\ConcernReviewController;
+use App\Http\Controllers\Api\Staff\ConcernStatusController;
 use App\Http\Controllers\Api\Staff\EventRequestAttachmentController;
 use App\Http\Controllers\Api\Staff\EventRequestController;
 use App\Http\Controllers\Api\Staff\OverviewController;
@@ -71,6 +72,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
             Route::get('/concerns/{concern}/routing-options', [ConcernReviewController::class, 'routingOptions']);
             Route::post('/concerns/{concern}/review', [ConcernReviewController::class, 'review']);
             Route::post('/concerns/{concern}/ai-analysis', [ConcernReviewController::class, 'requestAnalysis'])->middleware('throttle:concern-analysis');
+
+            // Status updates after assignment (Phase 8): the current assignee only,
+            // enforced by ConcernPolicy::updateStatus
+            Route::post('/concerns/{concern}/status', ConcernStatusController::class);
         });
 
     // Barangay event request review (Administrators and Authorized Personnel, Phase 7;
