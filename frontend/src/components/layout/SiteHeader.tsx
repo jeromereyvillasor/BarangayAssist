@@ -11,7 +11,7 @@ const sectionLinks = [
   { to: '/#about', label: 'About' },
   { to: '/#how-it-works', label: 'How It Works' },
   { to: '/#concerns', label: 'Citizen Concerns' },
-  { to: '/#event-requests', label: 'Event Requests' },
+  { to: '/#event-requests', label: 'Event Suggestions' },
   { to: '/#contact', label: 'Contact' },
 ]
 
@@ -28,7 +28,7 @@ export function SiteHeader() {
       <div className="bg-brand text-white">
         <Container className="flex h-8 items-center justify-between text-xs">
           <span>Municipality of Bongabong, Oriental Mindoro</span>
-          <span className="hidden text-white/75 sm:inline">Citizen Concern and Barangay Event Request Services</span>
+          <span className="hidden text-white/75 sm:inline">Citizen Concern and Barangay Event Suggestion Services</span>
         </Container>
       </div>
 

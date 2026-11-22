@@ -10,13 +10,18 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Reads the configured routing destinations (research Figure 3.11: "Each
- * Concern Category can be mapped to one or more operational groups /
- * personnel"). It is the only source of routing rules: AI suggestions and
- * reviewer choices are limited to what it returns.
+ * Reads the configured routing destinations (research Figure 3.11) and is the
+ * only place that decides where a concern is routed. AI suggestions, the
+ * reviewer's routing options, assignment validation, and the administrator
+ * preview all use municipalDestination().
  *
- * A rule applies to one barangay, or to every barangay when its barangay is
- * empty. Only active rules pointing to an active office are usable.
+ * Automatic routing (Phase 8, REQUIREMENTS_SPECIFICATION.md RT-1 to RT-8, D2):
+ * - Only municipality-wide rules (barangay_id NULL) are used. Legacy
+ *   barangay-specific rules are kept for review but never used.
+ * - Only municipal offices (offices.barangay_id NULL) can be destinations.
+ * - A rule is usable when it, its category, and its office are active.
+ * - Exactly one usable rule routes the category; none is ROUTING_MISSING and
+ *   more than one is ROUTING_AMBIGUOUS. The resolver never picks one of several.
  *
  * Personnel may receive an assignment only when all of these hold (the
  * deactivation of an office or account does not cascade to its personnel):
@@ -34,23 +39,43 @@ class RoutingConfigurationService
     ];
 
     /**
-     * Usable destinations for a concern, barangay-specific rules first.
-     *
-     * @return Collection<int, RoutingDestination>
+     * Where concerns of this (human-confirmed) category are routed: exactly one
+     * usable municipality-wide rule, or ROUTING_MISSING / ROUTING_AMBIGUOUS.
+     * One query; the rules come with their office and default personnel.
      */
-    public function destinationsFor(int $categoryId, ?int $barangayId): Collection
+    public function municipalDestination(int $categoryId): RoutingDecision
     {
-        return $this->scopedTo($this->usableRules()->where('category_id', $categoryId), $barangayId)
-            ->with(['office.barangay:barangay_id,barangay_name', 'barangay:barangay_id,barangay_name,status', ...self::PERSONNEL_RELATIONS])
-            ->get()
-            ->sortBy(fn (RoutingDestination $rule) => [$rule->barangay_id === null ? 1 : 0, $rule->office?->office_name])
-            ->values();
+        return RoutingDecision::from(
+            $this->usableMunicipalRules()
+                ->where('category_id', $categoryId)
+                ->with(['office:office_id,office_name,barangay_id,status', ...self::PERSONNEL_RELATIONS])
+                ->orderBy('routing_id')
+                ->get()
+        );
     }
 
-    /** Whether the office is a usable destination for this category and barangay. */
-    public function isUsableDestination(int $categoryId, ?int $barangayId, int $officeId): bool
+    /**
+     * Another ACTIVE municipality-wide rule for the category (RT-6: at most one
+     * per category, whatever the state of its office), or null. Used by the
+     * administrator form; $exceptRoutingId is the rule being edited.
+     */
+    public static function activeMunicipalRuleFor(int $categoryId, ?int $exceptRoutingId = null): ?RoutingDestination
     {
-        return $this->scopedTo($this->usableRules()->where('category_id', $categoryId)->where('office_id', $officeId), $barangayId)->exists();
+        return RoutingDestination::query()
+            ->with('office:office_id,office_name')
+            ->where('category_id', $categoryId)
+            ->whereNull('barangay_id')
+            ->where('status', 'active')
+            ->when($exceptRoutingId !== null, fn (Builder $q) => $q->whereKeyNot($exceptRoutingId))
+            ->orderBy('routing_id')
+            ->first();
+    }
+
+    /** The RT-6 refusal, naming the rule that already routes the category. */
+    public static function singleRuleMessage(RoutingDestination $existing): string
+    {
+        return 'This category already has an active municipality-wide rule (to '.($existing->office?->office_name ?? 'another office')
+            .'). Each category can have only one; deactivate that rule first.';
     }
 
     /**
@@ -60,17 +85,23 @@ class RoutingConfigurationService
      */
     public function assignablePersonnel(int $officeId): Collection
     {
-        return Personnel::query()
+        return $this->assignablePersonnelQuery()
             ->where('office_id', $officeId)
-            ->where('status', 'active')
-            ->whereHas('office', fn (Builder $q) => $q->where('status', 'active'))
-            ->whereHas('user', fn (Builder $q) => $q
-                ->where('account_status', 'active')
-                ->whereHas('role', fn (Builder $r) => $r->whereIn('role_key', Role::ASSIGNABLE_ROLES)))
             ->with('user:user_id,full_name')
             ->get()
             ->sortBy(fn (Personnel $personnel) => mb_strtolower($personnel->user->full_name))
             ->values();
+    }
+
+    /** @return Builder<Personnel> */
+    private function assignablePersonnelQuery(): Builder
+    {
+        return Personnel::query()
+            ->where('status', 'active')
+            ->whereHas('office', fn (Builder $q) => $q->where('status', 'active'))
+            ->whereHas('user', fn (Builder $q) => $q
+                ->where('account_status', 'active')
+                ->whereHas('role', fn (Builder $r) => $r->whereIn('role_key', Role::ASSIGNABLE_ROLES)));
     }
 
     /**
@@ -91,25 +122,43 @@ class RoutingConfigurationService
     }
 
     /**
-     * Routing coverage per category, so administrators can see which
-     * categories have no usable destination yet.
+     * Routing status per category for administrators: routed (with the office
+     * and how many personnel can be assigned there), missing, or ambiguous, and
+     * how many legacy barangay-specific rules still exist. A fixed number of
+     * queries, whatever the number of categories.
      *
      * @return Collection<int, array<string, mixed>>
      */
     public function coverage(): Collection
     {
-        $rules = $this->usableRules()->get(['routing_id', 'category_id', 'barangay_id'])->groupBy('category_id');
+        $usable = $this->usableMunicipalRules()->with('office:office_id,office_name')->orderBy('routing_id')->get()->groupBy('category_id');
+        $legacy = RoutingDestination::whereNotNull('barangay_id')->where('status', 'active')
+            ->selectRaw('category_id, COUNT(*) AS n')->groupBy('category_id')->pluck('n', 'category_id');
+        $officeIds = $usable->flatten()->pluck('office_id')->unique()->values()->all();
+        $assignable = $officeIds === [] ? collect() : $this->assignablePersonnelQuery()->whereIn('office_id', $officeIds)
+            ->selectRaw('office_id, COUNT(*) AS n')->groupBy('office_id')->pluck('n', 'office_id');
 
-        return ConcernCategory::orderBy('category_name')->get()->map(function (ConcernCategory $category) use ($rules) {
-            $forCategory = $rules->get($category->category_id, collect());
+        return ConcernCategory::orderBy('category_name')->get()->map(function (ConcernCategory $category) use ($usable, $legacy, $assignable) {
+            $decision = RoutingDecision::from($category->status === 'active' ? $usable->get($category->category_id, collect()) : collect());
 
             return [
                 'category_id' => $category->category_id,
                 'category_name' => $category->category_name,
                 'category_status' => $category->status,
-                'all_barangay_rules' => $forCategory->whereNull('barangay_id')->count(),
-                'barangay_specific_rules' => $forCategory->whereNotNull('barangay_id')->count(),
-                'covered' => $forCategory->isNotEmpty(),
+                'routing_status' => match ($decision->problem) {
+                    RoutingDecision::MISSING => 'missing',
+                    RoutingDecision::AMBIGUOUS => 'ambiguous',
+                    default => 'routed',
+                },
+                'offices' => $decision->candidates->map(fn (RoutingDestination $rule) => [
+                    'office_id' => $rule->office_id,
+                    'office_name' => $rule->office?->office_name,
+                ])->values()->all(),
+                'assignable_personnel' => $decision->routed() ? (int) ($assignable[$decision->officeId()] ?? 0) : null,
+                'legacy_barangay_rules' => (int) ($legacy[$category->category_id] ?? 0),
+                // Kept for older clients: usable municipality-wide rules, and whether exactly one routes the category.
+                'all_barangay_rules' => $decision->candidates->count(),
+                'covered' => $decision->routed(),
             ];
         });
     }
@@ -129,32 +178,19 @@ class RoutingConfigurationService
     }
 
     /**
-     * Rules that may be used: active, with an active category and office, and
-     * either municipality-wide (no barangay) or scoped to an active barangay.
+     * Rules that may route a concern: active and municipality-wide, with an
+     * active category and an active MUNICIPAL office. Legacy barangay-specific
+     * rules and barangay offices are never usable.
      * RoutingDestinationResource::usable applies the same conditions.
      *
      * @return Builder<RoutingDestination>
      */
-    private function usableRules(): Builder
+    private function usableMunicipalRules(): Builder
     {
         return RoutingDestination::query()
             ->where('status', 'active')
-            ->whereHas('office', fn (Builder $q) => $q->where('status', 'active'))
-            ->whereHas('category', fn (Builder $q) => $q->where('status', 'active'))
-            ->where(fn (Builder $q) => $q
-                ->whereNull('barangay_id')
-                ->orWhereHas('barangay', fn (Builder $b) => $b->where('status', 'active')));
-    }
-
-    /**
-     * Rules that apply to the barangay: municipality-wide ones and, when a
-     * barangay is given, the ones scoped to it.
-     *
-     * @param  Builder<RoutingDestination>  $query
-     * @return Builder<RoutingDestination>
-     */
-    private function scopedTo(Builder $query, ?int $barangayId): Builder
-    {
-        return $query->where(fn (Builder $q) => $q->whereNull('barangay_id')->when($barangayId !== null, fn ($w) => $w->orWhere('barangay_id', $barangayId)));
+            ->whereNull('barangay_id')
+            ->whereHas('office', fn (Builder $q) => $q->where('status', 'active')->whereNull('barangay_id'))
+            ->whereHas('category', fn (Builder $q) => $q->where('status', 'active'));
     }
 }

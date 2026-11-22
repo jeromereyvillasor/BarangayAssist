@@ -60,7 +60,7 @@ if curl -s -o /dev/null "$BASE" 2>/dev/null; then
   exit 2
 fi
 
-export APP_ENV=testing AI_PROVIDER=fake APP_URL="$BASE" DB_CONNECTION=sqlite DB_DATABASE="$WORK/database.sqlite" \
+export APP_ENV=testing AI_PROVIDER=fake AI_API_KEY= AI_EXTERNAL_CALLS_ENABLED=false APP_URL="$BASE" DB_CONNECTION=sqlite DB_DATABASE="$WORK/database.sqlite" \
   UPLOADS_ROOT="$WORK/uploads" UPLOAD_DISK=uploads CACHE_STORE=database SESSION_DRIVER=database QUEUE_CONNECTION=database \
   LOG_CHANNEL=stderr VIEW_COMPILED_PATH="$WORK/views" SANCTUM_STATEFUL_DOMAINS="127.0.0.1:${PORT}"
 mkdir -p "$UPLOADS_ROOT" "$VIEW_COMPILED_PATH"

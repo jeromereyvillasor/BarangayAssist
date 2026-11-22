@@ -116,9 +116,9 @@ class EventRequestDecisionTest extends AdminTestCase
     public function test_remarks_are_required_for_revision_requests_and_rejections(): void
     {
         foreach (['request_information', 'request_revision'] as $action) {
-            $this->decide($action)->assertUnprocessable()->assertJsonValidationErrors(['remarks' => 'Explain what the requester needs to provide or change.']);
+            $this->decide($action)->assertUnprocessable()->assertJsonValidationErrors(['remarks' => 'Explain what the submitter needs to provide or change.']);
         }
-        $this->decide('reject', '   ')->assertUnprocessable()->assertJsonValidationErrors(['remarks' => 'Give the reason for rejecting the request.']);
+        $this->decide('reject', '   ')->assertUnprocessable()->assertJsonValidationErrors(['remarks' => 'Give the reason for rejecting the suggestion.']);
         $this->decide('reject', 'Too short')->assertUnprocessable()->assertJsonValidationErrors('remarks');
         $this->decide('approve', str_repeat('a', 1001))->assertUnprocessable()->assertJsonValidationErrors('remarks');
         $this->decide('publish')->assertUnprocessable()->assertJsonValidationErrors('action');

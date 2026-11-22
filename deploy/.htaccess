@@ -1,0 +1,3 @@
+# Laragon's Apache serves C:\laragon\www, which includes this repository.
+# Never serve deployment scripts or generated packages over the web.
+Require all denied

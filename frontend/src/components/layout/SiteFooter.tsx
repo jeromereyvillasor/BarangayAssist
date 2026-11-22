@@ -11,7 +11,7 @@ export function SiteFooter() {
         <div>
           <BrandMark inverted />
           <p className="mt-4 max-w-sm text-sm text-white/75">
-            A web-based citizen concern and barangay event request management system with AI-assisted classification and routing for the
+            A web-based citizen concern and barangay event suggestion management system with AI-assisted classification and routing for the
             Municipality of Bongabong, Oriental Mindoro.
           </p>
         </div>
@@ -21,8 +21,8 @@ export function SiteFooter() {
           <ul className="mt-3 space-y-2 text-sm">
             <li><Link to="/concerns/submit" className={footerLinkClass}>Submit a Concern</Link></li>
             <li><Link to="/concerns/track" className={footerLinkClass}>Track a Concern</Link></li>
-            <li><Link to="/event-requests/submit" className={footerLinkClass}>Submit an Event Request</Link></li>
-            <li><Link to="/event-requests/track" className={footerLinkClass}>Track an Event Request</Link></li>
+            <li><Link to="/event-requests/submit" className={footerLinkClass}>Submit an Event Suggestion</Link></li>
+            <li><Link to="/event-requests/track" className={footerLinkClass}>Track an Event Suggestion</Link></li>
           </ul>
         </div>
 

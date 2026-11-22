@@ -186,32 +186,38 @@ class ConcernReviewTest extends AdminTestCase
 
     // ---------------------------------------------------------------- classification only (D6)
 
-    public function test_category_can_be_confirmed_without_a_destination_and_assigned_later(): void
+    public function test_category_can_be_confirmed_without_a_route_and_assigned_once_routing_exists(): void
     {
         $ai = $this->analyse(['category_id' => $this->infrastructure, 'confidence' => 0.9]);
         $this->assertNull($ai->suggested_office_id, 'no rule exists yet');
         $this->actingAsAdmin();
 
         $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->infrastructure}")
-            ->assertOk()->assertJsonCount(0, 'data.destinations');
+            ->assertOk()->assertJsonCount(0, 'data.destinations')->assertJsonPath('data.routing.status', 'missing');
         $this->review(['ai_id' => $ai->ai_id, 'category_id' => $this->infrastructure])
             ->assertOk()
             ->assertJsonPath('data.status', 'for_review')
             ->assertJsonPath('data.office', null)
+            ->assertJsonPath('data.routing.status', 'missing')
+            ->assertJsonPath('data.routing.problem', 'ROUTING_MISSING')
             ->assertJsonPath('data.assignment', null)
             ->assertJsonPath('data.permissions.can_review', true);
         $this->assertSame('confirmed', $ai->fresh()->review_outcome);
         $this->assertSame(0, Assignment::count());
 
-        // The administrator configures a destination; the office was not suggested, so remarks are required.
-        $this->rule($this->infrastructure, $this->office);
+        // Assignment is refused while routing is missing (Q2).
         $data = ['ai_id' => $ai->ai_id, 'category_id' => $this->infrastructure, 'office_id' => $this->office->office_id, 'personnel_id' => $this->personnel->personnel_id];
-        $this->review($data)->assertUnprocessable()->assertJsonValidationErrors('remarks');
-        $this->review([...$data, 'remarks' => 'Destination configured after the analysis.'])
-            ->assertOk()->assertJsonPath('data.status', 'assigned');
+        $this->review($data)->assertUnprocessable()->assertJsonPath('errors.office_id.0', fn (string $m) => str_contains($m, 'No active municipality-wide routing rule sends Infrastructure concerns'));
+        $this->assertSame(0, Assignment::count());
 
-        $this->assertSame('modified', $ai->fresh()->review_outcome);
-        $this->assertSame(2, ConcernStatusHistory::where('is_public', false)->count(), 'both decisions are recorded');
+        // The administrator configures the route; the routed office can now be assigned. The
+        // reviewer does not choose the office, so it is not compared with the AI suggestion.
+        $this->rule($this->infrastructure, $this->office);
+        $this->review($data)->assertOk()->assertJsonPath('data.status', 'assigned')->assertJsonPath('data.routing.status', 'routed');
+
+        $this->assertSame('confirmed', $ai->fresh()->review_outcome);
+        $this->assertSame($this->office->office_id, $this->concern->fresh()->office_id);
+        $this->assertSame(1, ConcernStatusHistory::where('is_public', false)->where('remarks', 'like', 'ROUTING_MISSING:%')->count());
     }
 
     public function test_manual_review_works_without_any_ai_analysis(): void
@@ -225,9 +231,12 @@ class ConcernReviewTest extends AdminTestCase
             ->assertJsonPath('data.ai_recommendation', null);
 
         $entries = ConcernStatusHistory::orderBy('history_id')->get();
-        $this->assertSame(['submitted', 'for_review', 'for_review'], $entries->pluck('new_status')->all());
+        // No rule exists for Sanitation, so the routing problem is recorded too (internal).
+        $this->assertSame(['submitted', 'for_review', 'for_review', 'for_review'], $entries->pluck('new_status')->all());
         $this->assertSame([PublicHistoryWording::UNDER_REVIEW, $reviewer->user_id, true], [$entries[1]->remarks, $entries[1]->updated_by, (bool) $entries[1]->is_public]);
         $this->assertStringContainsString('No usable AI suggestion was available.', $entries[2]->remarks);
+        $this->assertStringStartsWith('ROUTING_MISSING: ', $entries[3]->remarks);
+        $this->assertFalse((bool) $entries[3]->is_public);
 
         // The queued analysis that runs later does nothing for an already classified concern.
         $this->useFakeClassifier();
@@ -302,12 +311,11 @@ class ConcernReviewTest extends AdminTestCase
             'inactive category' => [['category_id' => $this->categoryId('Environment')], 'category_id', 'Select an active category.'],
             'missing category' => [['category_id' => null], 'category_id', 'Select a category.'],
             'unknown category' => [['category_id' => 9999], 'category_id', 'Select an active category.'],
-            'office without a rule for the category' => [['category_id' => $this->sanitation], 'office_id', 'This office is not a configured routing destination for this category and barangay.'],
-            'office scoped to another barangay' => [['office_id' => $labasanOffice->office_id], 'office_id', null],
-            'inactive office' => [['office_id' => $inactiveOffice->office_id], 'office_id', null],
+            'office of a legacy barangay rule' => [['office_id' => $labasanOffice->office_id], 'office_id', 'Infrastructure concerns are routed to Test Municipal Office. Assign personnel from that office.'],
+            'inactive office' => [['office_id' => $inactiveOffice->office_id], 'office_id', 'Infrastructure concerns are routed to Test Municipal Office. Assign personnel from that office.'],
             'office without personnel' => [['personnel_id' => null], 'personnel_id', 'Select the personnel to assign.'],
             'personnel without office' => [['office_id' => null], 'office_id', 'Select the office for the assignment.'],
-            'personnel of another office' => [['office_id' => $poblacionOffice->office_id], 'personnel_id', 'The selected personnel do not belong to the selected office.'],
+            'personnel of another office' => [['personnel_id' => $this->personnelIn($poblacionOffice)->personnel_id], 'personnel_id', 'The selected personnel do not belong to the selected office.'],
             'unknown personnel' => [['personnel_id' => 9999], 'personnel_id', 'Select personnel from the list.'],
             'remarks too long' => [['remarks' => str_repeat('a', 501)], 'remarks', 'Keep the remarks under 500 characters.'],
         ];
@@ -343,32 +351,40 @@ class ConcernReviewTest extends AdminTestCase
 
     // ---------------------------------------------------------------- routing options
 
-    public function test_routing_options_list_usable_destinations_and_assignable_personnel(): void
+    public function test_routing_options_show_only_the_routed_office_and_its_assignable_personnel(): void
     {
+        $default = $this->personnelIn($this->office, Role::AUTHORIZED_PERSONNEL, ['full_name' => 'Test Default Personnel']);
+        $this->personnelIn($this->office, Role::ADMINISTRATOR);
+        $this->personnelIn($this->office, Role::ASSIGNED_PERSONNEL, ['account_status' => 'locked']);
         $poblacionOffice = $this->office('Test Poblacion Office');
-        $poblacionPersonnel = $this->personnelIn($poblacionOffice, Role::AUTHORIZED_PERSONNEL, ['full_name' => 'Test Poblacion Personnel']);
-        $this->personnelIn($poblacionOffice, Role::ADMINISTRATOR);
-        $this->personnelIn($poblacionOffice, Role::ASSIGNED_PERSONNEL, ['account_status' => 'locked']);
-        $this->rule($this->infrastructure, $this->office);
-        $this->rule($this->infrastructure, $poblacionOffice, null);
-        $this->rule($this->infrastructure, $poblacionOffice, $this->barangayId('Poblacion'), $poblacionPersonnel);
-        $this->rule($this->infrastructure, $this->office('Test Labasan Office'), $this->barangayId('Labasan'));
+        $this->rule($this->infrastructure, $this->office, null, $default);
+        // Legacy barangay-specific rules are never offered.
+        $this->rule($this->infrastructure, $poblacionOffice, $this->barangayId('Poblacion'), $this->personnelIn($poblacionOffice));
         $this->actingAsRole(Role::AUTHORIZED_PERSONNEL);
 
         $response = $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->infrastructure}")
             ->assertOk()
-            ->assertJsonCount(2, 'data.destinations')
-            ->assertJsonPath('data.destinations.0.office.office_name', 'Test Poblacion Office')
-            ->assertJsonPath('data.destinations.0.scope', 'barangay')
-            ->assertJsonPath('data.destinations.0.default_personnel_id', $poblacionPersonnel->personnel_id)
-            ->assertJsonPath('data.destinations.1.office.office_name', 'Test Municipal Office')
-            ->assertJsonPath('data.destinations.1.default_personnel_id', null);
+            ->assertJsonPath('data.routing.status', 'routed')
+            ->assertJsonPath('data.routing.problem', null)
+            ->assertJsonPath('data.routing.office.office_name', 'Test Municipal Office')
+            ->assertJsonCount(1, 'data.destinations')
+            ->assertJsonPath('data.destinations.0.office.office_name', 'Test Municipal Office')
+            ->assertJsonPath('data.destinations.0.scope', 'all_barangays')
+            ->assertJsonPath('data.destinations.0.default_personnel_id', $default->personnel_id);
+        $this->assertSame([$default->personnel_id, $this->personnel->personnel_id], array_column($response->json('data.destinations.0.personnel'), 'personnel_id'), 'assignable personnel only, by name');
 
-        $this->assertSame([$poblacionPersonnel->personnel_id], array_column($response->json('data.destinations.0.personnel'), 'personnel_id'));
-        $this->assertSame([$this->personnel->personnel_id], array_column($response->json('data.destinations.1.personnel'), 'personnel_id'));
-
-        ConcernCategory::whereKey($this->sanitation)->update(['status' => 'inactive']);
+        // Ambiguous: two rules, no destination, both offices named for the reviewer.
+        $this->rule($this->sanitation, $this->office);
+        $this->rule($this->sanitation, $poblacionOffice);
         $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->sanitation}")
+            ->assertOk()
+            ->assertJsonPath('data.routing.status', 'ambiguous')
+            ->assertJsonPath('data.routing.problem', 'ROUTING_AMBIGUOUS')
+            ->assertJsonCount(2, 'data.routing.candidates')
+            ->assertJsonCount(0, 'data.destinations');
+
+        ConcernCategory::whereKey($this->categoryId('Environment'))->update(['status' => 'inactive']);
+        $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options?category_id={$this->categoryId('Environment')}")
             ->assertUnprocessable()->assertJsonValidationErrors('category_id');
         $this->getJson("/api/v1/staff/concerns/{$this->concern->concern_id}/routing-options")
             ->assertUnprocessable()->assertJsonValidationErrors('category_id');
@@ -458,7 +474,7 @@ class ConcernReviewTest extends AdminTestCase
             ->assertJsonPath('data.timeline.1.remarks', PublicHistoryWording::UNDER_REVIEW)
             ->getContent();
 
-        foreach (['Infrastructure', 'streetlight on the road', '0.77', 'Internal reviewer note', 'AI', 'fake', 'Test Field Personnel', 'Classification confirmed', 'ai_'] as $hidden) {
+        foreach (['Infrastructure', 'streetlight on the road', '0.77', 'Internal reviewer note', 'AI', 'fake', 'Test Field Personnel', 'Classification confirmed', 'ai_', 'ROUTING_', 'routing rule'] as $hidden) {
             $this->assertStringNotContainsString($hidden, $content, $hidden);
         }
     }
@@ -472,7 +488,8 @@ class ConcernReviewTest extends AdminTestCase
         $this->review(['ai_id' => $ai->ai_id, 'category_id' => $this->infrastructure])->assertOk();
 
         $this->assertSame($reviewer->user_id, $this->concern->fresh()->classified_by);
-        $this->assertSame($reviewer->user_id, ConcernStatusHistory::where('is_public', false)->sole()->updated_by);
+        // The decision and the routing problem (no rule exists) both record the reviewer.
+        $this->assertSame([$reviewer->user_id, $reviewer->user_id], ConcernStatusHistory::where('is_public', false)->orderBy('history_id')->pluck('updated_by')->all());
         $this->assertNotNull($this->concern->fresh()->classified_at);
     }
 }

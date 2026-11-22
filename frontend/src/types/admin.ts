@@ -54,23 +54,33 @@ export interface RoutingRule {
   default_personnel: { personnel_id: number; full_name: string | null; position: string; usable: boolean } | null
   notes: string | null
   status: RecordStatus
-  /** True only while the rule, its category, and its office are all active. */
+  /** Legacy barangay-specific rule: never used for routing; only deactivated or annotated. */
+  legacy: boolean
+  /** True only for an active municipality-wide rule with an active category and an active municipal office. */
   usable: boolean
 }
+
+/** routed: exactly one usable municipality-wide rule; missing: none; ambiguous: more than one. */
+export type RoutingStatus = 'routed' | 'missing' | 'ambiguous'
 
 export interface RoutingCoverage {
   category_id: number
   category_name: string
   category_status: RecordStatus
+  routing_status: RoutingStatus
+  offices: Array<{ office_id: number; office_name: string | null }>
+  /** Personnel who can be assigned in the routed office; null when not routed. */
+  assignable_personnel: number | null
+  legacy_barangay_rules: number
   all_barangay_rules: number
-  barangay_specific_rules: number
   covered: boolean
 }
 
+/** One usable municipality-wide rule; the preview returns 0 (missing), 1 (routed), or more (ambiguous). */
 export interface RoutingPreviewItem {
   routing_id: number
   office: { office_id: number; office_name: string | null; barangay_name: string | null }
-  scope: 'all_barangays' | 'barangay'
+  scope: 'all_barangays'
   default_personnel: { personnel_id: number; full_name: string; position: string } | null
 }
 

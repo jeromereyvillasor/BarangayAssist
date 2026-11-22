@@ -37,6 +37,35 @@ chdir($backend);
 require $backend.'/vendor/autoload.php';
 $app = require $backend.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+
+// Safe error output: never the host, port, user, password, DSN, or a stack trace.
+// Laravel's console error screen (which prints traces with connection arguments) is
+// replaced; database errors are reported by SQLSTATE and MySQL error number only.
+function dbErrorCode(Throwable $e): string
+{
+    $info = $e instanceof PDOException && is_array($e->errorInfo) ? $e->errorInfo : [];
+    $state = $info[0] ?? (preg_match('/SQLSTATE\[(\w+)\]/', $e->getMessage(), $m) === 1 ? $m[1] : 'unknown');
+    $code = $info[1] ?? (is_int($e->getCode()) && $e->getCode() !== 0 ? $e->getCode() : 'unknown');
+
+    return "SQLSTATE {$state}, MySQL error {$code}";
+}
+/** Removes Laravel's "(Connection: …, Host: …, Port: …, Database: …, SQL: …)" suffix and any account name. */
+function safeMessage(string $message): string
+{
+    $message = preg_replace('/ \(Connection: .*\)$/s', ' (connection details hidden)', $message);
+
+    return preg_replace("/for user '[^']*'@'[^']*'/", 'for user <hidden>', $message);
+}
+function failSafely(string $what, Throwable $e): never
+{
+    fwrite(STDERR, "Could not {$what} (".dbErrorCode($e)."). Connection details are not shown; check that MySQL is running and the account's privileges.\n");
+    exit(2);
+}
+set_exception_handler(function (Throwable $e): void {
+    fwrite(STDERR, 'Stopped: '.($e instanceof PDOException ? 'database error ('.dbErrorCode($e).')' : get_class($e).': '.safeMessage($e->getMessage()))
+        .". No stack trace or connection details are shown.\n");
+    exit(2);
+});
 if (app()->environment('production')) {
     fwrite(STDERR, "Refusing: never run verification scripts with APP_ENV=production.\n");
     exit(2);
@@ -51,7 +80,11 @@ if (config('database.default') !== 'mysql' || $cfg['database'] !== TEMP_DB) {
 /** Server-level PDO without a selected database (for CREATE/DROP DATABASE only). */
 function serverPdo(array $cfg): PDO
 {
-    return new PDO("mysql:host={$cfg['host']};port={$cfg['port']}", $cfg['username'], $cfg['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    try {
+        return new PDO("mysql:host={$cfg['host']};port={$cfg['port']}", $cfg['username'], $cfg['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    } catch (PDOException $e) {
+        failSafely('connect to the MySQL server', $e);
+    }
 }
 
 function databases(PDO $pdo): array
@@ -98,6 +131,13 @@ if ($conn->getDatabaseName() !== TEMP_DB || $conn->getDriverName() !== 'mysql') 
     exit(2);
 }
 
+// Open the temporary-database connection now, so a failure is reported safely.
+try {
+    DB::connection()->getPdo();
+} catch (Throwable $e) {
+    failSafely('connect to the temporary database '.TEMP_DB, $e);
+}
+
 $failed = 0;
 function check(string $label, bool $ok, string $detail = ''): void
 {
@@ -139,7 +179,7 @@ function artisan(string $command, array $args = []): array
 
         return [$code, trim(Artisan::output())];
     } catch (Throwable $e) {
-        return [1, get_class($e).': '.$e->getMessage()];
+        return [1, get_class($e).': '.safeMessage($e->getMessage())];
     }
 }
 function insertDecision(int $eventRequestId, string $decision, ?int $reviewer = null): void

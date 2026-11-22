@@ -129,7 +129,7 @@ class ConcernClassificationService
                 'confidence' => $result->confidence,
                 'explanation' => $result->reason,
                 'error_message' => $result->errorCode,
-                ...$this->suggestedDestination($result, $concern),
+                ...$this->suggestedDestination($result),
             ]);
 
             if ($concern->status === 'submitted') {
@@ -160,26 +160,29 @@ class ConcernClassificationService
     }
 
     /**
-     * The first usable routing destination for the suggested category and the
-     * concern's barangay (barangay-specific rules first), plus its default
-     * personnel when they may receive an assignment.
+     * For staff information only (requirement CL-7): where the SUGGESTED category
+     * would be routed by the municipal resolver, plus the rule's default personnel
+     * when they may receive an assignment. Stored on the AI row, never on the
+     * concern: the authoritative route is set only after a person confirms the
+     * category (ConcernReviewService). Missing or ambiguous routing gives no
+     * suggested destination.
      *
      * @return array{suggested_office_id: ?int, suggested_personnel_id: ?int, suggested_route: ?string}
      */
-    private function suggestedDestination(ClassificationResult $result, Concern $concern): array
+    private function suggestedDestination(ClassificationResult $result): array
     {
         $none = ['suggested_office_id' => null, 'suggested_personnel_id' => null, 'suggested_route' => null];
         if ($result->status !== ClassificationResult::COMPLETED || $result->categoryId === null) {
             return $none;
         }
 
-        $rule = $this->routing->destinationsFor($result->categoryId, $concern->barangay_id)->first();
+        $rule = $this->routing->municipalDestination($result->categoryId)->rule;
         if ($rule === null) {
             return $none;
         }
 
         $personnel = RoutingConfigurationService::usableDefaultPersonnel($rule);
-        $scope = $rule->barangay_id === null ? 'All barangays' : 'Barangay rule: '.$rule->barangay?->barangay_name;
+        $scope = 'Municipality-wide';
 
         return [
             'suggested_office_id' => $rule->office_id,

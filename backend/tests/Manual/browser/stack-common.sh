@@ -48,7 +48,8 @@ done
 # Scratch environment for every artisan call and the Laravel server below.
 export APP_ENV=testing APP_URL="http://127.0.0.1:$API_PORT" DB_CONNECTION=sqlite DB_DATABASE="$WORK/database.sqlite" \
   UPLOADS_ROOT="$WORK/uploads" UPLOAD_DISK=uploads CACHE_STORE=database SESSION_DRIVER=database QUEUE_CONNECTION=database \
-  LOG_CHANNEL=stderr VIEW_COMPILED_PATH="$WORK/views" SANCTUM_STATEFUL_DOMAINS="localhost:$UI_PORT,127.0.0.1:$UI_PORT"
+  LOG_CHANNEL=stderr VIEW_COMPILED_PATH="$WORK/views" SANCTUM_STATEFUL_DOMAINS="localhost:$UI_PORT,127.0.0.1:$UI_PORT" \
+  AI_PROVIDER="${AI_PROVIDER:-}" AI_API_KEY= AI_EXTERNAL_CALLS_ENABLED=false
 export UI_ADMIN_PW UI_REVIEWER_PW UI_WORKER_PW
 UI_ADMIN_PW="$(php -r 'echo bin2hex(random_bytes(12));')"
 UI_REVIEWER_PW="$(php -r 'echo bin2hex(random_bytes(12));')"

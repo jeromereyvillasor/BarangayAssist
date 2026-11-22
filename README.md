@@ -1,6 +1,6 @@
 # BarangayAssist
 
-**BarangayAssist: A Web-Based Citizen Concern and Barangay Event Request Management System with AI-Assisted Classification and Routing for the Municipality of Bongabong, Oriental Mindoro**
+**BarangayAssist: A Web-Based Citizen Concern and Barangay Event Suggestion Management System with AI-Assisted Classification and Routing for the Municipality of Bongabong, Oriental Mindoro**
 
 Application Development and Emerging Technologies / Web Systems and Technologies 2 project, Bachelor of Science in Information Technology, Mindoro State University – Bongabong Campus.
 
@@ -9,7 +9,7 @@ Application Development and Emerging Technologies / Web Systems and Technologies
 
 ## In plain language
 
-BarangayAssist is a website where residents can report a community concern (such as a broken streetlight or uncollected garbage) or ask for an upcoming barangay event to be evaluated. No account is needed. Each submission gets a **reference number**, which the resident uses with their mobile number to follow its progress online.
+BarangayAssist is a website where residents can report a community concern (such as a broken streetlight or uncollected garbage) or suggest a barangay event to be evaluated. No account is needed. Each submission gets a **reference number**, which the resident uses with their mobile number to follow its progress online.
 
 LGU and barangay personnel sign in to a staff workspace to review these submissions. For concerns, the system can suggest a category with AI assistance, but **a person always makes the decision**. Event requests are **never** decided by AI: authorized personnel approve them, reject them with a reason, or ask the requester for more information.
 
@@ -22,15 +22,16 @@ Many details, such as the event types, date limits, and the wording shown to res
 | Public concern submission (with photo) and tracking | Implemented (Phase 4) |
 | Staff authentication, roles, dashboard | Implemented (Phase 3) |
 | Administrative configuration: offices, staff accounts, personnel, routing destinations, categories, barangays | Implemented (Phase 5) |
-| AI-assisted concern classification, human review, initial assignment | Implemented (Phase 6). **No external AI provider is connected**, so concerns are classified by staff for now. |
-| Barangay event requests: submission (with documents), tracking, requester updates, staff review, decisions, internal notes | Implemented (Phase 7, commit `9c74b80`) |
+| AI-assisted concern classification, human review, initial assignment | Implemented (Phase 6). Claude (Anthropic) is integrated but **external calls are off by default** (`AI_EXTERNAL_CALLS_ENABLED=false`); until it is switched on, staff classify concerns manually. See "AI classification (Claude)". |
+| Barangay event suggestions: submission (with documents), tracking, submitter updates, staff review, decisions, internal notes. Shown to users as "Event Suggestions"; the code, API paths (`/event-requests`), and tables keep the original `event_request` names for compatibility | Implemented (Phase 7, commit `9c74b80`) |
 | Concern status updates after assignment (In Progress, Resolved) by the current assignee, with a public resolution remark and private internal notes | Implemented (Phase 8, part 1, branch `feature/concern-status-lifecycle`) |
-| Municipality-wide automatic routing and assignment, workload dashboards, reports | **Not implemented** (Phase 8, specified in `docs/REQUIREMENTS_SPECIFICATION.md`) |
+| Automatic municipal routing of the human-confirmed category (one municipal office per category; missing or ambiguous routing blocks assignment; office hidden from residents until assignment) | Implemented (Phase 8, branch `feature/automatic-routing`). Before deploying, run the read-only audit `backend/tests/Manual/mysql/routing-audit.sql` on the live database. |
+| Automatic personnel assignment, workload dashboards, reports | **Not implemented** (Phase 8, specified in `docs/REQUIREMENTS_SPECIFICATION.md`) |
 | Reassignment, reopening resolved concerns | **Out of scope** for this release (decisions D12, D7) |
 | Email or SMS notifications | **Not implemented** |
 | ISO/IEC 25010 evaluation, user-acceptance testing | **Not done** |
 
-The AI component is advisory only. It never approves, rejects, assigns, or resolves anything, and it is not used for event requests.
+The AI component is advisory only. It never approves, rejects, assigns, or resolves anything, and it is not used for event suggestions.
 
 ## Technology stack
 
@@ -168,7 +169,22 @@ cd backend
 php artisan queue:work
 ```
 
-No external AI provider is connected yet, so the worker records each analysis as "not configured" and moves the concern to For Review; personnel then classify it manually. Without a worker, concerns stay Submitted and can still be reviewed manually. Event requests use no queue. `php artisan barangayassist:classify-pending` lists submitted concerns that have no analysis; it changes nothing unless `--queue` is given.
+With external AI calls off (the default), the worker records each analysis as "not configured" and moves the concern to For Review; personnel then classify it manually. Without a worker, concerns stay Submitted and can still be reviewed manually. Event requests use no queue. `php artisan barangayassist:classify-pending` lists submitted concerns that have no analysis; it changes nothing unless `--queue` is given.
+
+**After any `.env` change, restart the worker** (`php artisan queue:restart`, then start `queue:work` again if it is not supervised). A running worker keeps the settings it started with.
+
+### AI classification (Claude)
+
+The AI suggests one category for each concern; a person always confirms it before the concern is routed or assigned. The provider is Anthropic's Claude, through the official PHP SDK (`App\Services\Ai\ClaudeClassifier`).
+
+- **Off by default.** Claude is used only when all three are set in `backend/.env`: `AI_PROVIDER=anthropic`, `AI_API_KEY`, and `AI_EXTERNAL_CALLS_ENABLED=true`. Anything else keeps the "not configured" classifier, and no data leaves the server.
+- **Approval first.** Sending real resident descriptions to Anthropic needs the LGU Data Protection Officer's approval (decision D15). Until then, enable it only for **synthetic defense testing**: invented descriptions typed by the team, never real resident submissions, ideally on a scratch database.
+- **To enable (after approval):** set the three values above, then `cd backend && php artisan config:clear && php artisan queue:restart` and run `php artisan queue:work`. To disable, set `AI_EXTERNAL_CALLS_ENABLED=false` and restart the worker again.
+- **Model:** `claude-opus-5-5` unless `AI_MODEL` names another Claude model. Requests use low effort and a strict JSON schema that allows only active category IDs (or none).
+- **Limits:** each request is cut off by Guzzle after `AI_TIMEOUT_SECONDS` (default 20; connecting after `AI_CONNECT_TIMEOUT_SECONDS`, default 5). The job itself stops after the timeout plus 15 seconds.
+- **When Claude fails (fallback):** timeouts, connection errors, HTTP 429 and 5xx are retried once by the queue (after 15 seconds; `AI_MAX_ATTEMPTS=2` attempts in total). A bad key, bad request, refusal, or an unusable answer is recorded as failed or invalid at once. In every case the concern still moves to For Review and staff classify it manually; a submission is never blocked.
+- **Privacy limits:** only the description (with email addresses and phone numbers removed) and the category list are sent. Names, street or purok names, landmarks, and health details written *inside* the description are **not** removed. See `docs/SECURITY.md`.
+- **Tests never call Anthropic:** `phpunit.xml` forces `AI_PROVIDER` empty, tests use fake HTTP transports, and building the real network client in the testing environment throws. The isolated scripts force `AI_PROVIDER=`, `AI_API_KEY=` and `AI_EXTERNAL_CALLS_ENABLED=false`.
 
 Open `http://localhost:5173`. The Vite dev server forwards `/api/*` and `/sanctum/*` to `http://127.0.0.1:8000`, so the browser talks to one address and Sanctum's session cookies work.
 
@@ -220,7 +236,7 @@ Isolated real-HTTP checks (Git Bash), each on a throwaway server with its own te
 bash backend/tests/Http/isolated-concern-flow.sh         # citizen concerns
 bash backend/tests/Http/isolated-admin-config-flow.sh    # administrative configuration
 bash backend/tests/Http/isolated-ai-review-flow.sh       # AI-assisted review (test-only fake classifier)
-bash backend/tests/Http/isolated-event-request-flow.sh   # event requests
+bash backend/tests/Http/isolated-event-request-flow.sh   # event suggestions
 ```
 
 Manual verification scripts for real MySQL (temporary databases only) and real browsers (isolated stacks only) are in `backend/tests/Manual`; see its README. They are not part of the automated suite.
@@ -236,6 +252,17 @@ npm run build
 
 How the tests are isolated, what they cover, and the latest verified results: [docs/TESTING.md](docs/TESTING.md).
 
+## Deployment (defense demo)
+
+The application deploys as **one origin**: Laravel serves the API and the built React app from `backend/public` (`routes/web.php`, `SpaController`), so browser refreshes on `/login` or `/staff/...` work and Sanctum cookies need no CORS.
+
+```bash
+bash deploy/build-package.sh        # frontend build + production package in $HOME/barangayassist-deploy (outside the repository)
+bash deploy/sync-frontend.sh        # optional: copy the build into backend/public for a local production-like check
+```
+
+Then follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): PHP 8.4, a **new** hosted database (`DB_CONNECTION=mysql`), `.env` from `deploy/env.production.example`, migrations and base seeders on the new database only, the queue cron ([docs/QUEUE_CONFIGURATION.md](docs/QUEUE_CONFIGURATION.md)), demo accounts ([docs/DEMO_SETUP.md](docs/DEMO_SETUP.md)), and the smoke test. AI stays off ([docs/AI_SETUP.md](docs/AI_SETUP.md)).
+
 ## Environment variables (`backend/.env`)
 
 | Key | Purpose |
@@ -246,15 +273,17 @@ How the tests are isolated, what they cover, and the latest verified results: [d
 | `DB_*` | MySQL connection (`barangayassist_db`) |
 | `SANCTUM_STATEFUL_DOMAINS` | Frontend origins allowed to use cookie authentication |
 | `SESSION_DRIVER` | `database` (the `sessions` table). Ending sessions on deactivation relies on it. |
-| `CACHE_STORE` | `database` (the `cache` and `cache_locks` tables). Rate limits and the event request duplicate lock rely on it. |
+| `CACHE_STORE` | `database` (the `cache` and `cache_locks` tables). Rate limits and the event suggestion duplicate lock rely on it. |
 | `QUEUE_CONNECTION` | `database` (the `jobs` table), used by the AI analysis job |
-| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_TIMEOUT_SECONDS` | AI classification service. Leave `AI_PROVIDER` empty: no external provider is connected yet, and external processing needs LGU/DPO approval. `fake` works only for automated tests. The key is read only by Laravel and is never sent to the browser. |
+| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL` | AI classification service. `anthropic` selects Claude; empty (the default) means "not configured"; `fake` works only for automated tests. `AI_MODEL` defaults to `claude-opus-5-5`; `AI_BASE_URL` defaults to `https://api.anthropic.com`. The key is read only by Laravel and is never sent to the browser or logged. |
+| `AI_EXTERNAL_CALLS_ENABLED` | `false` (default). The explicit second switch: nothing is sent to Anthropic unless it is `true`, even with a provider and key set. Needs DPO approval (D15) for real resident data. |
+| `AI_TIMEOUT_SECONDS`, `AI_CONNECT_TIMEOUT_SECONDS` | Whole-request (20) and connection (5) limits in seconds, enforced by the Guzzle client given to the SDK; values below 1 are raised to 1 |
 | `AI_MAX_ATTEMPTS`, `AI_MAX_INPUT_CHARS`, `AI_LOW_CERTAINTY_THRESHOLD` | Attempts per analysis (2), description length sent (5,000), and the confidence below which a suggestion is marked uncertain (0.6) |
 | `UPLOAD_DISK`, `UPLOADS_ROOT` | Private disk for resident files (`uploads`); `UPLOADS_ROOT` overrides its folder, for example for isolated test servers |
 | `UPLOAD_MAX_KB`, `UPLOAD_MAX_DIMENSION` | Maximum concern photo size (5,120 KB) and dimensions (6,000 px) |
 | `CONCERN_SUBMIT_*`, `CONCERN_TRACK_*` | Rate limits for public concern submission and tracking |
-| `EVENT_SUBMIT_*`, `EVENT_TRACK_*`, `EVENT_RESUBMIT_*` | Rate limits for public event request submission, tracking, and updates |
-| `EVENT_MIN_LEAD_DAYS`, `EVENT_MAX_ADVANCE_DAYS`, `EVENT_MAX_ATTENDEES` | Event request date and attendee limits (3, 365, 100,000). **Interim values pending LGU confirmation.** |
+| `EVENT_SUBMIT_*`, `EVENT_TRACK_*`, `EVENT_RESUBMIT_*` | Rate limits for public event suggestion submission, tracking, and updates |
+| `EVENT_MIN_LEAD_DAYS`, `EVENT_MAX_ADVANCE_DAYS`, `EVENT_MAX_ATTENDEES` | Event suggestion date and attendee limits (3, 365, 100,000). **Interim values pending LGU confirmation.** |
 
 `backend/.env` is git-ignored and must never be committed. `backend/.env.example` lists every key with non-secret defaults. `backend/.htaccess` blocks Laragon's Apache from serving any file in the Laravel project.
 
@@ -284,10 +313,15 @@ It must be a shell variable: `vite.config.ts` reads `process.env`, so a value in
 | [DEVELOPMENT_NOTES.md](DEVELOPMENT_NOTES.md) | Phase history, decisions, items awaiting LGU confirmation, known issues |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, request flow, code structure, AI abstraction, files, queue |
 | [docs/ROLES_AND_PERMISSIONS.md](docs/ROLES_AND_PERMISSIONS.md) | Roles, capabilities, where rules are enforced, accounts |
-| [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Concern and event request lifecycles, status transitions, configuration |
+| [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Concern and event suggestion lifecycles, status transitions, configuration |
 | [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) | Every API endpoint, its rules and responses |
 | [docs/DATABASE_DOCUMENTATION.md](docs/DATABASE_DOCUMENTATION.md) | Tables, columns, keys, how each table is used |
 | [docs/ERD.md](docs/ERD.md) | Entity-relationship diagram |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security and privacy controls, known limitations |
 | [docs/TESTING.md](docs/TESTING.md) | Test strategy, how to run, latest results |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Hostinger deployment: requirements, package, host setup, smoke test, updates, backup, rollback |
+| [docs/ENVIRONMENT_CONFIGURATION.md](docs/ENVIRONMENT_CONFIGURATION.md) | Every `.env` setting, development and production values |
+| [docs/QUEUE_CONFIGURATION.md](docs/QUEUE_CONFIGURATION.md) | Queue jobs, the shared-hosting cron, failed jobs |
+| [docs/AI_SETUP.md](docs/AI_SETUP.md) | Claude integration, safeguards, privacy limits, activation checklist (needs approval) |
+| [docs/DEMO_SETUP.md](docs/DEMO_SETUP.md) | Demo accounts and routing data for the defense |
 | [backend/tests/Manual/README.md](backend/tests/Manual/README.md) | Manual MySQL and browser verification scripts |

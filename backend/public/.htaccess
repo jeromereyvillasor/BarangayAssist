@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # Never serve hidden files or folders (.env, .git, .gitignore, ...),
+    # except /.well-known (used by HTTPS certificate checks).
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
@@ -22,4 +26,17 @@
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
+</IfModule>
+
+# "/" goes through Laravel (SpaController), so the React page gets its
+# Content-Security-Policy and no-cache headers instead of being served as a
+# static index.html.
+DirectoryIndex index.php
+
+# Baseline headers for files served directly (the built /assets, favicon).
+# Laravel responses set the same values in App\Http\Middleware\SecurityHeaders.
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>

@@ -6,6 +6,25 @@
  */
 return [
 
+    /*
+     * The built React application (deploy/sync-frontend.sh copies frontend/dist into
+     * backend/public). App\Http\Controllers\SpaController serves this file for
+     * browser routes; without it, "/" shows the Laravel welcome page.
+     */
+    'spa' => [
+        'index' => public_path('index.html'),
+    ],
+
+    /*
+     * Security headers (App\Http\Middleware\SecurityHeaders). HSTS tells browsers to
+     * use HTTPS only for max-age seconds: enable it only after HTTPS works on the
+     * final domain. It is sent only on HTTPS responses.
+     */
+    'security' => [
+        'hsts' => filter_var(env('SECURITY_HSTS', false), FILTER_VALIDATE_BOOL),
+        'hsts_max_age' => (int) env('SECURITY_HSTS_MAX_AGE', 31536000),
+    ],
+
     'uploads' => [
         // Private disk that stores resident attachments (see "uploads" in filesystems.php).
         'disk' => env('UPLOAD_DISK', 'uploads'),
@@ -72,17 +91,23 @@ return [
      * category; the destination comes from the configured routing rules, and
      * authorized personnel confirm both.
      *
-     * No external provider is connected yet: the provider choice and external
-     * processing await LGU/DPO approval. "fake" exists only for automated tests
-     * (APP_ENV=testing); any other value means "not configured".
+     * Providers: "anthropic" (Claude, App\Services\Ai\ClaudeClassifier) is used only with
+     * AI_API_KEY set and AI_EXTERNAL_CALLS_ENABLED=true; AI_MODEL defaults to
+     * claude-opus-5-5. "fake" exists only for automated tests (APP_ENV=testing). Any
+     * other value means "not configured". External processing of resident text still
+     * needs the LGU Data Protection Officer's approval before real use (D15).
      */
     'ai' => [
         'provider' => env('AI_PROVIDER') ?: null,
         'api_key' => env('AI_API_KEY') ?: null,
         'model' => env('AI_MODEL') ?: null,
         'base_url' => env('AI_BASE_URL') ?: null,
+        // Explicit second switch (AI-2): no resident text is sent to an external AI service
+        // unless this is true, even when a provider and key are set.
+        'external_calls_enabled' => filter_var(env('AI_EXTERNAL_CALLS_ENABLED', false), FILTER_VALIDATE_BOOL),
         'timeout_seconds' => (int) env('AI_TIMEOUT_SECONDS', 20),
-        'connect_timeout_seconds' => 5,
+        // Enforced by the Guzzle client given to the SDK (ClaudeClassifier::httpClient()); minimum 1 second each.
+        'connect_timeout_seconds' => (int) env('AI_CONNECT_TIMEOUT_SECONDS', 5),
         // Total attempts per analysis, including the first. Only service errors are retried.
         'max_attempts' => (int) env('AI_MAX_ATTEMPTS', 2),
         // Matches the 5,000-character limit on resident descriptions.

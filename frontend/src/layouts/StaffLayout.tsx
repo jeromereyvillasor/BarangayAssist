@@ -31,7 +31,7 @@ const navGroups: NavGroup[] = [
     items: [
       { to: '/staff', label: 'Dashboard', roles: STAFF },
       { to: '/staff/concerns', label: 'Citizen Concerns', roles: STAFF },
-      { to: '/staff/event-requests', label: 'Event Requests', roles: REVIEWERS },
+      { to: '/staff/event-requests', label: 'Event Suggestions', roles: REVIEWERS },
     ],
   },
   {

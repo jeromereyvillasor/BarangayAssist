@@ -125,7 +125,8 @@ try {
 
   await click('Use AI suggestion')
   await waitFor(`${control('Personnel')} && ${control('Personnel')}.value !== ''`, 'suggested personnel selected')
-  check('"Use AI suggestion" fills category, office, and personnel', (await selectedText('Category')) === 'Infrastructure' && (await selectedText('Office')).startsWith('Test Municipal Office') && (await selectedText('Personnel')).startsWith('UI Field Worker'))
+  check('"Use AI suggestion" fills the category and personnel; the routed office is shown, not chosen', (await selectedText('Category')) === 'Infrastructure' && (await selectedText('Personnel')).startsWith('UI Field Worker') && (await evaluate(has('Routed to'))) && (await evaluate(has('Test Municipal Office'))))
+  check('the reviewer has no office selector (routed office only)', !(await evaluate(`Boolean(${control('Office')})`)) && !(await evaluate(has('Receiving office'))))
   check('remarks stay optional when the decision matches', !(await evaluate(has('Required: your decision differs'))))
 
   const infrastructure = await valueOf('Category')
@@ -133,6 +134,8 @@ try {
   await setValue('Category', sanitation)
   await waitFor(has('Required: your decision differs'), 'remarks required hint')
   check('changing the category makes remarks required', true)
+  await waitFor(has('No route for this category'), 'missing route notice')
+  check('a category without a rule shows the missing-route notice and offers no assignment', !(await evaluate(has('Assign personnel of'))))
   await submitForm()
   await waitFor(has('Explain why your decision differs'), 'client-side remarks error')
   check('saving a change without remarks is blocked before the confirmation dialog', !(await evaluate(`Boolean(${dialogOpen})`)))
@@ -144,7 +147,7 @@ try {
   await waitFor(dialogOpen, 'confirmation dialog')
   check('nothing is saved before the reviewer confirms', await evaluate(has('Not yet classified')))
   const dialog = await evaluate(`${dialogOpen}.innerText`)
-  check('confirmation dialog summarises the decision before saving', dialog.includes('Infrastructure') && dialog.includes('Test Municipal Office — UI Field Worker') && dialog.includes('Matches the AI suggestion'), dialog)
+  check('confirmation dialog summarises the decision before saving', dialog.includes('Infrastructure') && dialog.includes('Routed to') && dialog.includes('Test Municipal Office') && dialog.includes('UI Field Worker') && dialog.includes('Matches the AI suggestion'), dialog)
   await shot('p6-review-dialog')
   await confirmDialog('Confirm and assign')
   await waitFor(`${has('Matches AI suggestion')} && !${has('Review and decide')}`, 'saved decision without form')
@@ -157,7 +160,7 @@ try {
   check('no-category result is explained', await evaluate(has('did not match this concern to a listed category')))
   const safety = await evaluate(`[...${control('Category')}.options].find(o => o.textContent === 'Public Safety').value`)
   await setValue('Category', safety)
-  await waitFor(has('No routing destination is configured for this category'), 'no destination notice')
+  await waitFor(has('No route for this category'), 'no destination notice')
   check('no configured destination: notice shown, no Routing link for non-administrators', !(await evaluate(has('Open Routing destinations'))))
   check('remarks optional when there was no AI category', !(await evaluate(has('Required: your decision differs'))))
   await shot('p6-no-destination')
@@ -166,6 +169,7 @@ try {
   await confirmDialog('Save classification')
   await waitFor(has('Revise or assign'), 'classification saved')
   check('category saved without assignment; concern stays reviewable', (await text()).includes('Public Safety'))
+  check('the saved concern shows the recorded routing problem to the reviewer', await evaluate(has('Not routed: no routing rule')))
 
   // ---------------------------------------------------------------- administrator
   await signOut()
@@ -177,6 +181,26 @@ try {
   await setValue('Category', safety)
   await waitFor(has('Open Routing destinations'), 'admin routing link')
   check('administrators get a Routing destinations link when no destination exists', (await evaluate('[...document.querySelectorAll("a")].find(a => a.textContent.trim() === "Open Routing destinations")?.getAttribute("href")')) === '/staff/admin/routing')
+
+  // ---------------------------------------------------------------- Phase 8: administrator routing page
+  await go('/staff/admin/routing')
+  await waitFor(has('Routing by category'), 'routing page')
+  // The routing summary and the legacy list load after the page; wait for both.
+  const section = (title) => `([...document.querySelectorAll('section')].find(s => s.innerText.includes(${JSON.stringify(title)}))?.innerText ?? '')`
+  try {
+    await waitFor(`${section('Routing by category')}.includes('Test Municipal Office') && ${has('Review needed')}`, 'routing summary and legacy rules', 20000)
+  } catch {
+    results.push(`INFO  routing page did not finish loading: ${(await evaluate(section('Routing by category'))).replace(/\s+/g, ' ').slice(0, 300)}`)
+  }
+  const routingPage = await text()
+  check('routing summary shows Infrastructure routed and other categories without a route', routingPage.includes('Routed') && routingPage.includes('No route') && routingPage.includes('Test Municipal Office'))
+  check('the routing check has no barangay selector', (await evaluate(`[...document.querySelectorAll('section')].find(s => s.innerText.includes('Check routing')).querySelectorAll('select').length`)) === 1)
+  check('legacy barangay rules are listed under "Review needed"', routingPage.includes('Review needed: legacy barangay rules') && routingPage.includes('never used to route concerns'))
+  await click('Add routing rule')
+  await waitFor(dialogOpen, 'add rule form')
+  const ruleForm = await evaluate(`${dialogOpen}.innerText`)
+  check('the rule form has no "Applies to" barangay field and lists municipal offices only', !ruleForm.includes('Applies to') && ruleForm.includes('Receiving municipal office') && !(await evaluate(`[...${dialogOpen}.querySelectorAll('option')].some(o => o.textContent.includes('Test Barangay Office'))`)))
+  await shot('p8-admin-routing')
 
   // ---------------------------------------------------------------- assigned personnel
   await signOut()

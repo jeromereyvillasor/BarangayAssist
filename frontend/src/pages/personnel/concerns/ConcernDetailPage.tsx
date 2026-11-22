@@ -15,6 +15,12 @@ import type { StaffConcernDetail } from '../../../types/concern'
 import { formatDateTime, formatFileSize } from '../../../utils/format'
 import { concernStatusLabels, concernStatusTones } from '../../../utils/labels'
 
+const ROUTING_TITLES = {
+  missing: 'Not routed: no routing rule',
+  ambiguous: 'Not routed: more than one routing rule',
+  not_routed: 'Not routed yet',
+} as const
+
 function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <section className="border-t border-line pt-6">
@@ -97,7 +103,15 @@ function ConcernDetail({ concern, onChanged }: { concern: StaffConcernDetail; on
             <p className="mt-1 text-xs text-ink-muted">Confirmed by authorized personnel. Kept separate from the AI suggestion above.</p>
             <dl className="mt-3 border-t border-line">
               <Detail label="Category">{concern.category ?? <span className="text-ink-muted">Not yet classified</span>}</Detail>
-              <Detail label="Office">{concern.assignment?.office ?? concern.office ?? <span className="text-ink-muted">Not yet assigned</span>}</Detail>
+              <Detail label={concern.assignment ? 'Office' : 'Routed to'}>
+                {concern.assignment?.office ??
+                  concern.office ??
+                  (concern.routing && concern.routing.status !== 'routed' ? (
+                    <span className="text-warning">Not routed</span>
+                  ) : (
+                    <span className="text-ink-muted">Not yet routed (confirm the category first)</span>
+                  ))}
+              </Detail>
               {concern.assignment && (
                 <Detail label="Assigned personnel">
                   {concern.assignment.personnel}
@@ -119,6 +133,18 @@ function ConcernDetail({ concern, onChanged }: { concern: StaffConcernDetail; on
               )}
               {concern.classification_remarks && <Detail label="Reviewer remarks">{concern.classification_remarks}</Detail>}
             </dl>
+
+            {concern.routing && concern.routing.status !== 'routed' && concern.assignment === null && (
+              <Alert tone={concern.routing.status === 'ambiguous' ? 'danger' : 'warning'} title={ROUTING_TITLES[concern.routing.status]} className="mt-4">
+                {concern.routing.message && <p>{concern.routing.message}</p>}
+                {concern.routing.status !== 'not_routed' && <p className="mt-1">The concern stays For Review and cannot be assigned until the routing configuration is fixed.</p>}
+                {isAdministrator && concern.routing.status !== 'not_routed' && (
+                  <Link to="/staff/admin/routing" className="mt-1 inline-block font-medium">
+                    Open Routing destinations
+                  </Link>
+                )}
+              </Alert>
+            )}
 
             {concern.permissions.can_review && (
               <div className="mt-6 border-t border-line pt-5">

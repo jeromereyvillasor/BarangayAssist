@@ -11,14 +11,40 @@ The source of truth for requirements is the revised research documentation (`Bar
 | 3 | Database and core backend (authentication, authorization) | **Complete** (2026-11-03). Sanctum cookie sign-in, logout, current user, rate limiting, attempt logging, role-protected routes, the Staff Login page, and the staff dashboard. Record-level policies arrive with the first record endpoints (Phase 4). |
 | 4 | Concern management (submission, reference numbers, tracking) | **Complete** (2026-11-04). Public submission with an optional photo, random reference numbers, tracking with mobile-number verification, and read-only staff list/detail/photo access. |
 | 5 | Administrative configuration: offices, staff accounts, personnel, routing destinations, concern categories, barangays | **Complete** (2026-11-04, commit `087a6ad`). Administrator-only API and pages; no schema changes. |
-| 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Complete** (2026-11-05, commit `d37ade3`). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. No external AI provider is connected. |
+| 6 | AI-assisted classification, routing review, and human-confirmed initial assignment | **Complete** (2026-11-05, commit `d37ade3`). Provider abstraction with "not configured" and test-only fake classifiers, queued analysis, human review, and initial assignment; no schema changes. Claude (Anthropic) classifier added later on `feature/automatic-routing`, with external calls off by default (`AI_EXTERNAL_CALLS_ENABLED=false`). |
 | 7 | Event request management | **Complete** (2026-11-05 to 2026-11-06, commit `9c74b80`; checkpoints CP0–CP4 plus the CP4 corrective fix; documentation in CP5). Public submission with documents, tracking, requester updates, staff review and decisions, internal notes, and duplicate protection. One additive migration, applied to `barangayassist_db` on 2026-11-05. AI is not used. |
-| 8 | Status management and summary reports | **In progress.** Requirements in `docs/REQUIREMENTS_SPECIFICATION.md` (2026-11-17). Part 1, the concern status lifecycle, is merged (pull request #9). Part 2, assignment integrity, is implemented on `feature/assignment-integrity` (see below; migration M2 not applied to `barangayassist_db`). Routing, automatic assignment, dashboards, and reports are not implemented yet. |
+| 8 | Status management and summary reports | **In progress.** Requirements in `docs/REQUIREMENTS_SPECIFICATION.md` (2026-11-17). Part 1, the concern status lifecycle, is merged (pull request #9). Part 2, assignment integrity, is merged (pull request #10; migration M2 not applied to `barangayassist_db`). Part 3, automatic municipal routing, is implemented on `feature/automatic-routing` (see below). Automatic personnel assignment, dashboards, and reports are not implemented yet. |
 | 9 | Testing and ISO/IEC 25010 evaluation preparation | Pending |
 
 After Phase 7, a series of **API improvement checkpoints** (CP-01 to CP-07, applying the Laravel API Master Class to this project) improved the API and the developer documentation without changing the research scope. See "API improvement checkpoints" below. They are separate from Phase 7's own checkpoints (CP0 to CP5).
 
 **Next stage (2026-11-17):** the requirements for the concern status lifecycle, municipality-wide automatic routing, hybrid personnel assignment, dashboards, Event Suggestions (with the Deferred status), and the AI provider adapter are consolidated in `docs/REQUIREMENTS_SPECIFICATION.md`. Every item there is labelled CONFIRMED, PROPOSED, or PENDING APPROVAL. On 2026-11-17 the project owner confirmed decisions D5, D6, D7, D9, D11, D12, D16, and D17 (section 17.1). Migrations M1 (Deferred), M2 (one current assignment per concern), and M3 (configuration audit log) are approved in principle only: each still needs review, temporary-MySQL testing, and separate approval before it is applied to `barangayassist_db`. The remaining decisions are listed in section 17.2. Nothing in it is implemented yet.
+
+## Phase 8, part 3 — automatic municipal routing (2026-11-21 to 2026-11-22)
+
+Branch `feature/automatic-routing`, from `main` at `75482eb`. It implements section 5 of `docs/REQUIREMENTS_SPECIFICATION.md` with decisions Q1 to Q9 (confirmed 2026-11-21).
+- **Responsibilities:** the AI suggests a category; a person confirms it; the routing resolver decides the municipal office; a reviewer chooses personnel of that office. Nothing is assigned automatically.
+- **Resolver:** `RoutingConfigurationService::municipalDestination()` returns a `RoutingDecision`. Exactly one active municipality-wide rule with an active category and an active municipal office routes the category; otherwise `ROUTING_MISSING` or `ROUTING_AMBIGUOUS`. It is used by the review, the AI suggestion (information only), the reviewer's routing options, and the administrator preview and coverage.
+- **Review:** routing runs inside the review transaction, stores `concerns.office_id`, keeps For Review, and records routing problems once as internal history entries.
+  - Assignment is only to the routed office; the routing rule is locked and checked again.
+  - Confirm and assign with missing or ambiguous routing keeps the confirmation and the problem and refuses only the assignment (`422`).
+- **Administration:**
+  - municipality-wide rules only, municipal offices only;
+  - one active rule per category, checked again under a category row lock;
+  - legacy barangay rules can only be deactivated or annotated;
+  - the preview ignores `barangay_id`.
+- **Residents** see the office only once the concern is assigned.
+- **No migration, no seeder, no change to `barangayassist_db`.** A read-only audit for the live configuration is in `backend/tests/Manual/mysql/routing-audit.sql`.
+- **Verification (2026-11-22):**
+  - PHPUnit 672 tests and 6,155 assertions;
+  - HTTP scripts 216 / 216;
+  - browser check 39 / 39;
+  - mutation check 15 of 15;
+  - the scratch-MySQL routing script `run-routing-verification.sh` is prepared but **not run yet**, and `run-assignment-integrity.sh` (fixtures updated) is not re-run.
+- **Tests rewritten** because their old expectations contradicted the approved rules: barangay-first routing and barangay-specific rule creation in `RoutingDestinationManagementTest`, `RoutingEligibilityTest`, `ConcernClassificationTest`, `ConcernReviewTest`, `ConcernTrackingTest`, and `ModelFactoryTest`. `ConcernFactory::assigned()` now routes the category to the assignee's office.
+- **Known limitations:**
+  - concerns confirmed before this feature show as not routed until confirmed again;
+  - an administrator activating a second rule while an assignment runs is not seen by that assignment's lock (the category lock in the administrator form prevents the second rule; MySQL proof pending).
 
 ## Phase 8, part 2 — assignment integrity (2026-11-21)
 
@@ -282,7 +308,7 @@ The final specification numbered testing as CP5 and documentation as CP6. During
 **Scope** (research FRs "analyze the concern description", "produce a suggested concern category and a routing recommendation", "display the AI-generated category and routing recommendation", "confirm or modify ... before the concern is assigned"; Figure 3.9; methodology steps 3–4). **No schema change**: the existing `ai_classifications`, `concerns`, `assignments`, and `concern_status_history` columns cover the scope.
 
 **Project-owner decisions (D1–D12, C1–C11)**
-- **Provider deferred (D1, D8).** Only two classifiers exist: `UnconfiguredClassifier` (the default; every analysis is recorded as `failed` / `not_configured`) and `FakeClassifier` (bound only when `APP_ENV=testing` and `AI_PROVIDER=fake`, so fake suggestions can never reach the live database). No external AI service is called. External processing needs LGU/DPO approval, an approved privacy notice, and a review of the provider's retention and model-training terms.
+- **Provider deferred (D1, D8).** Only two classifiers exist: `UnconfiguredClassifier` (the default; every analysis is recorded as `failed` / `not_configured`) and `FakeClassifier` (bound only when `APP_ENV=testing` and `AI_PROVIDER=fake`, so fake suggestions can never reach the live database). *(Superseded on `feature/automatic-routing`: the owner chose Claude (D14); `ClaudeClassifier` is bound only with `AI_PROVIDER=anthropic`, a key, and `AI_EXTERNAL_CALLS_ENABLED=true`, which is off by default. D15 is still pending.)* External processing needs LGU/DPO approval, an approved privacy notice, and a review of the provider's retention and model-training terms.
 - **Category from the AI, destination from the rules.** The AI may only pick one of the active category IDs it is given (`ClassifierResponseValidator` rejects anything else as `invalid`). The office and personnel come from `RoutingConfigurationService`, so invented office or personnel IDs are impossible. With no applicable rule, no destination is suggested (D6).
 - **Data sent (D8):** the description, with phone numbers and email addresses removed and limited to 5,000 characters (`DescriptionSanitizer`), and the active categories. Never names, contact details, reference numbers, location, barangay, or photos. Names written inside a description cannot be removed reliably.
 - **Queued analysis (D2).** `ConcernSubmissionService` queues `ClassifyConcern` after the transaction commits; a queueing error is logged and never fails the submission. Temporary service errors are retried (`AI_MAX_ATTEMPTS`, default 2, backoff 15 s / 60 s); the final outcome is stored once. A job finds nothing to do once personnel have classified or assigned the concern.
@@ -571,6 +597,7 @@ The paths below are recorded as they were introduced. Since CP-03 every endpoint
   - staff, administrators and authorized personnel only: `GET /api/staff/event-requests`, `GET /api/staff/event-requests/{eventRequest}`, `POST /api/staff/event-requests/{eventRequest}/decision`, `POST /api/staff/event-requests/{eventRequest}/notes`, `GET /api/staff/event-requests/{eventRequest}/attachments/{attachment}`;
   - new `409` responses: a decision based on an outdated view, a disallowed status transition, an update outside For Revision, and a busy duplicate lock.
 - Phase 8: `POST /api/staff/concerns/{concern}/status` (current assignee only); `permissions.can_start_work` and `permissions.can_resolve` in the staff concern detail.
+- Phase 8, automatic routing: no new endpoints. New `routing` blocks in the staff concern detail and in `routing-options`; coverage adds `routing_status`, `offices`, `assignable_personnel`, and `legacy_barangay_rules` (replacing `barangay_specific_rules`); rules add `legacy`; the rule list accepts `barangay=legacy`; the preview ignores `barangay_id`; public tracking hides `assigned_office` until assignment; the review refuses another office (`422`) and a changed routing rule (`409`).
 - Phase 8, assignment integrity: no new endpoints. `POST /api/v1/staff/concerns/{concern}/review` can now answer `403` "Your account can no longer assign concerns." when the reviewer is deactivated or changes role during the request; a database-refused duplicate is answered with the existing `409`.
 - In total, `routes/api.php` defines 48 endpoints, plus Sanctum's `GET /sanctum/csrf-cookie`. See `docs/API_DOCUMENTATION.md`.
 - CP-07: sign-in answers `429` after 10 failed attempts for one account from any IP within 15 minutes.

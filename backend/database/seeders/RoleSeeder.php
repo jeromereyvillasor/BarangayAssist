@@ -20,7 +20,7 @@ class RoleSeeder extends Seeder
             ],
             Role::AUTHORIZED_PERSONNEL => [
                 'Authorized LGU / Barangay Personnel',
-                'Reviews AI recommendations, confirms classification and assignment, and reviews event requests.',
+                'Reviews AI recommendations, confirms classification and assignment, and reviews event suggestions.',
             ],
             Role::ASSIGNED_PERSONNEL => [
                 'Assigned Personnel',

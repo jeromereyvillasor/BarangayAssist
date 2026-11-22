@@ -116,7 +116,7 @@ export function DashboardPage() {
         description={
           assignedOnly
             ? 'Concerns assigned to you and their current status.'
-            : 'Current counts of citizen concerns and barangay event requests across the municipality.'
+            : 'Current counts of citizen concerns and barangay event suggestions across the municipality.'
         }
       />
 
@@ -159,19 +159,19 @@ export function DashboardPage() {
           </Section>
 
           {data.event_requests && (
-            <Section title="Barangay event requests" description="Counts by status. Every decision is recorded by authorized personnel.">
+            <Section title="Barangay event suggestions" description="Counts by status. Every decision is recorded by authorized personnel.">
               <StatusStrip counts={data.event_requests} labels={eventRequestStatusLabels} />
               {data.event_requests.total === 0 ? (
-                <EmptyNote>No event requests have been submitted yet.</EmptyNote>
+                <EmptyNote>No event suggestions have been submitted yet.</EmptyNote>
               ) : (
                 <p className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
                   {eventsAwaiting > 0 && (
                     <Link to="/staff/event-requests?awaiting_decision=1" className="font-medium">
-                      Review {eventsAwaiting} event {eventsAwaiting === 1 ? 'request' : 'requests'} awaiting a decision
+                      Review {eventsAwaiting} event {eventsAwaiting === 1 ? 'suggestion' : 'suggestions'} awaiting a decision
                     </Link>
                   )}
                   <Link to="/staff/event-requests" className="font-medium">
-                    View all event requests
+                    View all event suggestions
                   </Link>
                 </p>
               )}

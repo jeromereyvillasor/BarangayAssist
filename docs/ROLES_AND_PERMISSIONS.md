@@ -35,6 +35,7 @@ The roles come from the research document. Which LGU and barangay personnel rece
 | Record event request decisions | — | ✓ | ✓ | — |
 | Add internal notes to event requests | — | ✓ | ✓ | — |
 | Manage offices, personnel, routing destinations, categories, barangays | — | ✓ | — | — |
+| Choose the office a concern is routed to | — | — (set by the routing rules) | — (set by the routing rules) | — |
 | Manage staff accounts (create, edit, deactivate, reset passwords) | — | ✓ (Authorized and Assigned Personnel accounts only) | — | — |
 
 Administrators and Authorized Personnel review **municipality-wide**. Restricting a reviewer to their own barangay is not implemented; it would need an LGU rule linking accounts to barangays.
@@ -71,6 +72,8 @@ A personnel record can receive a concern assignment only when **all** of these h
 - the record belongs to the destination office.
 
 Personnel linked to an administrator account are not assignable. Administrators keep review and configuration access without becoming operational assignees.
+
+**Routed office only (automatic routing, 2026-11-22).** The destination office must also be the office the confirmed category is routed to (one active municipality-wide rule, a municipal office). No reviewer, Administrator included, can assign a concern to another office, and missing or ambiguous routing blocks assignment until an Administrator fixes the routing rules. Barangay offices cannot receive routed concerns.
 
 **Checked at the moment of assignment (2026-11-21).** These rules, and the reviewer's own permission, are checked again under row locks inside the assignment transaction. An account, membership, or office deactivated while the request runs is refused, and a reviewer deactivated or moved to another role meanwhile gets `403`. Only the review workflow (`ConcernReviewService`) creates assignments; no other endpoint or service writes them, and a saved assignment is never rewritten or deleted.
 

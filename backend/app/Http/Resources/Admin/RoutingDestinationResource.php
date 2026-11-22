@@ -30,6 +30,9 @@ class RoutingDestinationResource extends JsonResource
                 'status' => $this->barangay?->status,
             ],
             'scope' => $this->barangay_id === null ? 'all_barangays' : 'barangay',
+            // Legacy barangay-specific rule (RT-5): kept for review, never used for routing,
+            // and only deactivated or annotated.
+            'legacy' => $this->barangay_id !== null,
             'default_personnel' => $personnel === null ? null : [
                 'personnel_id' => $personnel->personnel_id,
                 'full_name' => $personnel->user?->full_name,
@@ -38,12 +41,14 @@ class RoutingDestinationResource extends JsonResource
             ],
             'notes' => $this->notes,
             'status' => $this->status,
-            // Same conditions as RoutingConfigurationService::usableRules(): the rule, its
-            // category, and its office are active, and its barangay (if any) is active.
+            // Same conditions as RoutingConfigurationService::usableMunicipalRules(): an active
+            // municipality-wide rule with an active category and an active MUNICIPAL office.
+            // Whether it actually routes also depends on it being the only one (see coverage).
             'usable' => $this->status === 'active'
+                && $this->barangay_id === null
                 && $this->office?->status === 'active'
-                && $this->category?->status === 'active'
-                && ($this->barangay_id === null || $this->barangay?->status === 'active'),
+                && $this->office?->barangay_id === null
+                && $this->category?->status === 'active',
             'created_at' => $this->created_at?->toAtomString(),
             'updated_at' => $this->updated_at?->toAtomString(),
         ];

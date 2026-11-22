@@ -123,14 +123,12 @@ class ConcernFactory extends Factory
      * Classified and assigned to personnel (Assigned), with a current assignment
      * confirmed by the reviewer. Use create(), not make().
      *
-     * - Without $personnel, an Assigned Personnel account in a new test office is created.
+     * - Without $personnel, an Assigned Personnel account is created in the office the
+     *   concern's category is routed to, or in a new test office when it has no route.
      * - Supplied personnel must pass RoutingConfigurationService::assignmentProblem().
-     * - The assignee's office must be a usable routing destination for the concern's
-     *   category and barangay, as the real review requires. When no rule applies,
-     *   a rule scoped to the concern's barangay is created. A rule that applies (for
-     *   every barangay or for that barangay) but is not usable, for example inactive,
-     *   is never changed or worked around: the factory stops instead. A barangay
-     *   office from another barangay is refused, as the administrator form does.
+     * - The assignee's office must be the municipal route of the concern's category,
+     *   as the real review requires (see ensureRoutingDestination(), which may switch
+     *   the concern to a category that routes there). Barangay offices are refused.
      */
     public function assigned(?Personnel $personnel = null, ?User $reviewer = null): static
     {
@@ -141,7 +139,7 @@ class ConcernFactory extends Factory
         return $this->forReview($reviewer)
             ->state(fn () => ['status' => 'assigned'])
             ->afterCreating(function (Concern $concern) use ($personnel) {
-                $assignee = $personnel ?? Personnel::factory()->create();
+                $assignee = $personnel ?? self::defaultAssignee($concern);
                 self::ensureRoutingDestination($concern, $assignee);
 
                 Assignment::create([
@@ -213,41 +211,81 @@ class ConcernFactory extends Factory
         }
     }
 
+    /**
+     * Makes the assignee's office the municipal route of the concern's category, as
+     * the real review requires (automatic routing: the reviewer can only assign to
+     * the routed office). Existing routing configuration is never changed or worked
+     * around:
+     * - a barangay office is refused (D2: only municipal offices are destinations);
+     * - an existing but unusable rule for this category and office (for example an
+     *   inactive one) stops the factory;
+     * - when the category already routes elsewhere (or is ambiguous), another active
+     *   category already routed to the office is used, or else a category without an
+     *   active municipality-wide rule gets a new rule to the office. The concern's
+     *   category is changed accordingly; it is test data confirmed by a reviewer.
+     * - when every active category already routes to other offices, the factory stops.
+     */
+    /** A new Assigned Personnel account in the category's routed office, or in a new test office. */
+    private static function defaultAssignee(Concern $concern): Personnel
+    {
+        $officeId = app(RoutingConfigurationService::class)->municipalDestination($concern->category_id)->officeId();
+
+        return $officeId === null
+            ? Personnel::factory()->create()
+            : Personnel::factory()->inOffice(Office::findOrFail($officeId))->create();
+    }
+
     private static function ensureRoutingDestination(Concern $concern, Personnel $assignee): void
     {
         $routing = app(RoutingConfigurationService::class);
-        if ($routing->isUsableDestination($concern->category_id, $concern->barangay_id, $assignee->office_id)) {
+        $officeId = (int) $assignee->office_id;
+
+        if (Office::whereKey($officeId)->value('barangay_id') !== null) {
+            throw new LogicException("Office {$officeId} is a barangay office. Only municipal offices are routing destinations (D2), so concerns cannot be assigned there.");
+        }
+
+        if ($routing->municipalDestination($concern->category_id)->officeId() === $officeId) {
             return;
         }
 
-        // A rule applies to the concern's barangay when it covers every barangay
-        // (barangay_id NULL) or that barangay, the same scope the review uses. If one
-        // applies but is not usable (for example an administrator made it inactive),
-        // creating another rule would route around that decision, so stop instead.
-        $applicable = RoutingDestination::where('category_id', $concern->category_id)
-            ->where('office_id', $assignee->office_id)
-            ->where(fn ($q) => $q->whereNull('barangay_id')->orWhere('barangay_id', $concern->barangay_id));
-        if ($applicable->exists()) {
-            throw new LogicException("A routing rule for category {$concern->category_id} and office {$assignee->office_id} that applies to barangay {$concern->barangay_id} exists but is not usable. ConcernFactory does not change or work around existing routing configuration.");
+        $unusable = RoutingDestination::where('category_id', $concern->category_id)->where('office_id', $officeId)->whereNull('barangay_id')->exists();
+        if ($unusable) {
+            throw new LogicException("A municipality-wide routing rule for category {$concern->category_id} and office {$officeId} exists but is not usable (inactive, or another rule is also active, so it does not route the category). ConcernFactory does not change or work around existing routing configuration.");
         }
 
-        // The same restriction the administrator form enforces (SaveRoutingDestinationRequest).
-        $officeBarangayId = Office::whereKey($assignee->office_id)->value('barangay_id');
-        if ($officeBarangayId !== null && (int) $officeBarangayId !== (int) $concern->barangay_id) {
-            throw new LogicException("Office {$assignee->office_id} is a barangay office of barangay {$officeBarangayId}: a barangay office only receives concerns from its own barangay, not barangay {$concern->barangay_id}.");
+        $categories = ConcernCategory::where('status', 'active')->orderBy('category_id')->pluck('category_id')
+            ->sortBy(fn (int $id) => $id === (int) $concern->category_id ? 0 : 1)->values();
+
+        foreach ($categories as $categoryId) {
+            if ($routing->municipalDestination($categoryId)->officeId() === $officeId) {
+                $concern->update(['category_id' => $categoryId]);
+
+                return;
+            }
         }
 
-        RoutingDestination::create([
-            'category_id' => $concern->category_id,
-            'office_id' => $assignee->office_id,
-            'barangay_id' => $concern->barangay_id,
-            'personnel_id' => $assignee->personnel_id,
-            'status' => 'active',
-        ]);
+        foreach ($categories as $categoryId) {
+            $free = RoutingConfigurationService::activeMunicipalRuleFor($categoryId) === null
+                && RoutingDestination::where('category_id', $categoryId)->where('office_id', $officeId)->whereNull('barangay_id')->doesntExist();
+            if ($free) {
+                RoutingDestination::create([
+                    'category_id' => $categoryId,
+                    'office_id' => $officeId,
+                    'barangay_id' => null,
+                    'personnel_id' => $assignee->personnel_id,
+                    'status' => 'active',
+                ]);
+                $concern->update(['category_id' => $categoryId]);
 
-        if (! $routing->isUsableDestination($concern->category_id, $concern->barangay_id, $assignee->office_id)) {
-            throw new LogicException("Office {$assignee->office_id} cannot be a usable routing destination for concern {$concern->concern_id} (check that its category and barangay are active).");
+                if ($routing->municipalDestination($categoryId)->officeId() !== $officeId) {
+                    throw new LogicException("Office {$officeId} could not become the municipal route of category {$categoryId} (check that the office and category are active).");
+                }
+
+                return;
+            }
         }
+
+        throw new LogicException("Every active category is already routed to another office, so office {$officeId} cannot receive a routed concern. Use personnel from an office that already routes a category.");
     }
 
     private static function activeBarangayId(): int

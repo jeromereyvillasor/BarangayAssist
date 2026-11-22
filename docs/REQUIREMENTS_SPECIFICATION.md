@@ -5,7 +5,8 @@
 - **All other decisions remain PENDING APPROVAL** (section 17.2).
 - **Implemented so far:**
   - the concern status lifecycle (section 7), merged through pull request #9;
-  - assignment integrity (D9: migration M2, row locking, and checks repeated under the lock), on branch `feature/assignment-integrity` (2026-11-21). M2 is **not applied** to `barangayassist_db`.
+  - assignment integrity (D9: migration M2, row locking, and checks repeated under the lock), merged through pull request #10. M2 is **not applied** to `barangayassist_db`;
+  - automatic municipal routing (section 5, decisions Q1 to Q8 of 2026-11-21), on branch `feature/automatic-routing` (2026-11-22). No migration.
 
   Nothing else in this document is implemented yet, apart from what section 2 lists as existing.
 
@@ -102,7 +103,7 @@ BarangayAssist lets residents of Bongabong submit concerns and barangay event su
 | CL-4 | Authorized Personnel confirm or correct the AI-suggested category. | CONFIRMED (already implemented) |
 | CL-5 | The human-confirmed category is the only basis for routing. | CONFIRMED |
 | CL-6 | The AI never selects an office or a personnel account. | CONFIRMED |
-| CL-7 | The AI suggestion still shows a *suggested office*, taken from the routing rules, for information only. Under section 5 it is computed with the same municipality-wide resolver. | PROPOSED |
+| CL-7 | The AI suggestion still shows a *suggested office*, taken from the routing rules, for information only. Under section 5 it is computed with the same municipality-wide resolver. It is stored on the AI row only and never routes the concern. | CONFIRMED (2026-11-21) (implemented 2026-11-22 on `feature/automatic-routing`) |
 
 ### 3.2 Summary of the other confirmed decisions
 
@@ -189,11 +190,11 @@ Automatic assignment runs **synchronously inside the review request**, not in a 
 | RT-2 | Only **municipality-wide** rules (`barangay_id` NULL) are used for routing, automatic or manual. Barangay-specific rules are ignored by the resolver. | CONFIRMED |
 | RT-3 | Creating a barangay-specific rule, or changing a rule's scope to one barangay, is refused with `422` in `SaveRoutingDestinationRequest`. The administration form removes the barangay selector. | CONFIRMED |
 | RT-4 | Existing barangay-specific rules are **not deleted or changed** automatically. Administrators see them in a "Legacy barangay rules: review needed" list and may deactivate them with the existing action. Any bulk cleanup needs separate approval. | CONFIRMED |
-| RT-5 | Deactivating or editing the notes of a legacy rule stays allowed. Re-activating one, or changing its category or office, is refused. | PROPOSED |
-| RT-6 | At most **one active municipality-wide rule per category**. Saving or activating a second one is refused with `422`, naming the existing rule. This prevents ambiguity at its source. Ambiguity can still exist in old data, and the resolver handles it (RT-8). | PROPOSED |
-| RT-7 | The rule only counts as **usable** when the rule, the category, and the office are all active, and the office is municipal (`offices.barangay_id` NULL). | PROPOSED (follows from RT-2) |
+| RT-5 | Deactivating or editing the notes of a legacy rule stays allowed. Re-activating one, or changing its category, office, scope, or default personnel, is refused. | CONFIRMED (Q5) (implemented 2026-11-22 on `feature/automatic-routing`) |
+| RT-6 | At most **one active municipality-wide rule per category**. Saving or activating a second one is refused with `422`, naming the existing rule. This prevents ambiguity at its source. Ambiguity can still exist in old data, and the resolver handles it (RT-8). The check is repeated under a lock on the category row. | CONFIRMED (Q4) (implemented 2026-11-22 on `feature/automatic-routing`) |
+| RT-7 | The rule only counts as **usable** when the rule, the category, and the office are all active, and the office is municipal (`offices.barangay_id` NULL). | CONFIRMED (Q3, D2) (implemented 2026-11-22 on `feature/automatic-routing`) |
 | RT-8 | The resolver returns exactly one office, or a flag (section 5.4). It never chooses between several usable rules. | CONFIRMED |
-| RT-9 | The routing rule's default personnel (`routing_destinations.personnel_id`) **is not used** by automatic assignment, so workload balancing is not bypassed. The column is kept. The form labels the field "Not used for automatic assignment", or hides it. | PENDING APPROVAL (D3) |
+| RT-9 | The routing rule's default personnel (`routing_destinations.personnel_id`) **is not used** by automatic assignment, so workload balancing is not bypassed. The column is kept. It is only a suggestion shown to the reviewer; it never creates or changes an assignment. | CONFIRMED (Q6, D3) (implemented 2026-11-22 on `feature/automatic-routing`) |
 | RT-10 | The office names in the provisional mapping are created by the Administrator through the existing pages. **No office names are seeded or invented.** | CONFIRMED |
 
 **Provisional mapping [Interim]**, with the office names to be confirmed by the LGU:
@@ -211,7 +212,7 @@ Automatic assignment runs **synchronously inside the review request**, not in a 
 - The offices themselves are not affected.
 - This is listed in the checklist as D2 for acknowledgement.
 
-### 5.2 Resolver algorithm (PROPOSED)
+### 5.2 Resolver algorithm (CONFIRMED; implemented 2026-11-22 on `feature/automatic-routing`)
 
 ```
 resolve(category_id):
@@ -226,7 +227,7 @@ resolve(category_id):
 - **Where it lives:** in `RoutingConfigurationService`. It replaces the barangay-first ordering for review and AI-suggestion purposes.
 - **Database work:** one query with no N+1. It is tested with the CP-05 query-count pattern.
 
-### 5.3 Administration interface (PROPOSED)
+### 5.3 Administration interface (CONFIRMED; implemented 2026-11-22 on `feature/automatic-routing`)
 
 - **Coverage page:** shows one status per category:
   - OK, with the office name;
@@ -236,7 +237,7 @@ resolve(category_id):
 - **Legacy barangay rules:** shown in a separate read-only section with a deactivate action.
 - **Rule form:** has no barangay selector.
 
-### 5.4 Flagging (PROPOSED, no migration)
+### 5.4 Flagging (CONFIRMED, Q7, no migration; implemented 2026-11-22 on `feature/automatic-routing`)
 
 A flagged concern **stays For Review** with its category confirmed. An internal history entry is added:
 - `is_public = 0`;
@@ -347,7 +348,7 @@ All of the following happens in **one database transaction**, in this order. The
 
 **Database guard:** if M2 is in place (section 12), a second current assignment for the same concern is also refused by the database. The application treats that error as `409`, like the check in step 2.
 
-### 6.5 Manual fallback (PROPOSED; scope PENDING APPROVAL, D4)
+### 6.5 Manual fallback (scope partly CONFIRMED by Q2, 2026-11-21; the rest PROPOSED for the personnel-assignment branch)
 
 - **Who and when:** Authorized Personnel or Administrators may assign manually when a concern is flagged, or at any time before assignment.
 - **What is used:** the existing manual path, with these changes:
@@ -437,7 +438,9 @@ The existing visibility rules are kept (CONFIRMED). Every new panel uses the sam
 
 ## 9. Event Suggestions requirements
 
-### 9.1 Renaming (CONFIRMED)
+### 9.1 Renaming (CONFIRMED; IMPLEMENTED 2026-11-23)
+
+Implemented on `feature/automatic-routing`: frontend text, backend user-facing messages, and documentation now say "event suggestion" and "submitter"; paths, fields, tables, and class names are unchanged. The status labels in 9.2 are **not** changed (D18 is still pending).
 
 **What changes:** every user-facing text: page titles, navigation, buttons, messages, `utils/labels.ts`, and the documentation wording. About 17 frontend files mention "event request" [V].
 
@@ -612,12 +615,14 @@ Each line is a self-contained change with its tests passing. There are no empty,
 5. Add the scratch-MySQL assignment integrity script.
 6. Document assignment integrity.
 
-**3. `feature/automatic-routing` (5)**
-1. Refuse barangay-specific routing rules and a second active municipality-wide rule per category.
-2. Add the municipality-wide destination resolver and use it for review and AI suggestions.
-3. Record routing flags for missing or ambiguous configuration.
-4. Update the routing administration pages: no barangay selector, coverage status, legacy rule review.
-5. Add routing tests (including query counts) and update the documentation.
+**3. `feature/automatic-routing` (7, revised 2026-11-22)**
+1. Add the municipal routing resolver and use it for AI suggestions and the administrator preview.
+2. Route confirmed categories and restrict assignment to the routed office.
+3. Restrict routing rules to municipal offices and one active rule per category, and lock legacy rules.
+4. Hide the routed office from residents until assignment.
+5. Show the routed office and routing problems in the review and administration pages.
+6. Add automatic routing tests and update the verification scripts.
+7. Document automatic routing and add the read-only routing audit.
 
 **4. `feature/personnel-assignment` (6)**
 1. Add the per-person workload query.
@@ -661,9 +666,9 @@ Each line is a self-contained change with its tests passing. There are no empty,
 5. Add adapter tests with faked responses, and the privacy and deployment documentation.
 
 **Totals:**
-- 48 work commits, or 43 without the AI branch (which waits for D14 and D15).
+- 50 work commits, or 45 without the AI branch (which waits for D14 and D15).
 - Plus one merge commit per branch: 10, or 9 without the AI branch.
-- Starting from 27, `main` reaches **about 85 commits** with everything included (27 + 48 + 10), and **about 79** without the AI branch (27 + 43 + 9). Both exceed the 50-commit target with real work only. Even the first five branches alone (0–4: 25 commits plus 5 merges) bring `main` to 57.
+- Starting from 27, `main` reaches **about 87 commits** with everything included (27 + 50 + 10), and **about 81** without the AI branch (27 + 45 + 9). Both exceed the 50-commit target with real work only.
 
 ---
 
@@ -738,6 +743,20 @@ Each line is a self-contained change with its tests passing. There are no empty,
 | D16 | A configuration audit log table (M3) is approved. | SEC-7, section 12 |
 | D17 | The Deferred migration (M1) is approved, subject to temporary-MySQL testing and explicit approval before it is applied to the live database. | 9.2, section 12 |
 
+**Confirmed on 2026-11-21 for automatic routing (Q1 to Q9):**
+
+| ID | Decision | Where it applies |
+|---|---|---|
+| Q1 | The routed office is stored in `concerns.office_id` when the category is confirmed; the concern stays For Review; no assignment is created; residents see the office only once the concern is Assigned or later. | 4, 5.2, SEC-9 |
+| Q2 (D4, for this release) | Manual assignment only to the routed office; no other office can be chosen; missing or ambiguous routing blocks assignment until an administrator fixes it. When confirm and assign are sent together, the confirmation and the routing problem are kept and only the assignment is refused (2026-11-22). | 6.5 |
+| Q3 (D2) | Only municipal offices are routing destinations. | RT-7 |
+| Q4 (RT-6) | At most one active municipality-wide rule per category. | RT-6 |
+| Q5 (RT-5) | Legacy barangay-specific rules are kept, never used, never reactivated, and can be deactivated or annotated. | RT-4, RT-5 |
+| Q6 (D3) | A rule's default personnel is only a suggestion. | RT-9 |
+| Q7 | Routing problems are internal history entries (`ROUTING_MISSING`, `ROUTING_AMBIGUOUS`), not repeated when nothing changed. | 5.4 |
+| Q8 | The admin preview keeps accepting `barangay_id` but ignores it. | 5.3 |
+| Q9 | A read-only SQL audit of `barangayassist_db` is prepared for the project owner (`backend/tests/Manual/mysql/routing-audit.sql`). | 16 |
+
 **Conditions that still apply to D9, D16, and D17:** each migration is reviewed at its checkpoint and tested on a temporary MySQL database, and it is applied to `barangayassist_db` only after a separate explicit approval (section 12).
 
 ### 17.2 Still pending approval
@@ -747,8 +766,6 @@ Each has a recommended default. **None of these is confirmed** until the project
 | ID | Decision | Recommended default | Consequence of the default |
 |---|---|---|---|
 | D1 | Verify the 36 barangays, the 5 categories, and the provisional office names (**LGU**) | Build with Administrator-entered office names | Nothing is invented; offices are named through the admin pages |
-| D2 | Barangay-level offices can no longer be routing destinations (follows from RT-2) | Acknowledge | Barangay offices stay but receive no routed concerns |
-| D3 | Routing rule default personnel | Ignore it for automatic assignment; keep the column | Workload balancing always applies |
 | D4 | Manual fallback scope | Resolved office only (or one of the ambiguous candidates); any person eligible under the existing check, including Authorized Personnel; required reason; refused when routing is missing | Missing routing must be fixed by an Administrator before assignment |
 | D8 | Resolved count period | All-time plus the last 30 days | — |
 | D10 | Target review date for Deferred (M4) | Not stored | No migration; the date may be written in the internal reason |

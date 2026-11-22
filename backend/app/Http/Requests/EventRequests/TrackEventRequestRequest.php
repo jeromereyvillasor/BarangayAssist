@@ -25,7 +25,7 @@ class TrackEventRequestRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'reference_no.required' => 'Enter the reference number of your event request.',
+            'reference_no.required' => 'Enter the reference number of your event suggestion.',
             'contact_number.required' => 'Enter the mobile number you used when submitting.',
         ];
     }

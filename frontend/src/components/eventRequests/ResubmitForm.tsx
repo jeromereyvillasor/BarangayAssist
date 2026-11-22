@@ -126,7 +126,7 @@ function ResubmitFields({ request, contactNumber, onUpdated, eventTypes }: Resub
   const detailErrors = Object.fromEntries(DETAIL_FIELDS.map((field) => [field, errors[field]?.message]))
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6" aria-label="Update your event request">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6" aria-label="Update your event suggestion">
       {formError && (
         <Alert tone="danger" title="Your update was not sent">
           {formError}

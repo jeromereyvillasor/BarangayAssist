@@ -21,7 +21,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 class EventRequestTrackingService
 {
-    public const NOT_FOUND_MESSAGE = 'No event request matches that reference number and mobile number. Check both and try again.';
+    public const NOT_FOUND_MESSAGE = 'No event suggestion matches that reference number and mobile number. Check both and try again.';
 
     /** Relations PublicEventRequestResource reads. */
     public const PUBLIC_RELATIONS = ['barangay:barangay_id,barangay_name', 'attachments', 'publicHistory'];

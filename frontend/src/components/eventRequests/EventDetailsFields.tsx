@@ -47,7 +47,7 @@ export function EventDetailsFields({ bind, errors, eventTypes, eventType, purpos
         label="Purpose and justification"
         required
         error={errors.purpose}
-        hint={`What the event is for and why it is being requested. ${purposeLength.toLocaleString()} / ${EVENT_RULES.purposeMax.toLocaleString()} characters`}
+        hint={`What the event is for and why it is being proposed. ${purposeLength.toLocaleString()} / ${EVENT_RULES.purposeMax.toLocaleString()} characters`}
       >
         {(p) => <Textarea {...p} {...bind('purpose')} rows={5} maxLength={EVENT_RULES.purposeMax} />}
       </Field>

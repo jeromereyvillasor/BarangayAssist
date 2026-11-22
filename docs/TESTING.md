@@ -16,10 +16,10 @@ vendor/bin/pint --test        # code style
 - **Database:** every test runs on an in-memory SQLite database. A test aborts if the connection is anything else, so `barangayassist_db` can never be touched.
 - **Storage:** private disks point to a temporary folder that is deleted after each test.
 - **Logging:** goes to the `null` channel.
-- **Network:** outgoing HTTP requests are blocked (`Http::preventStrayRequests()`).
+- **Network:** Laravel HTTP requests are blocked (`Http::preventStrayRequests()`). The Anthropic SDK uses its own HTTP client, so `ClaudeClassifier::httpClient()` throws in the testing environment unless a test binds a fake Guzzle handler; Claude tests use fake transports only. `phpunit.xml` forces `AI_PROVIDER` empty, and the isolated scripts force `AI_PROVIDER=`, `AI_API_KEY=` and `AI_EXTERNAL_CALLS_ENABLED=false` (`isolated-concern-flow.sh` also refuses to run if any AI classifier is active).
 - **Queue:** jobs use the database queue on the same in-memory database; queue tests run a real worker against it.
 
-**Latest result (2026-11-21): 644 tests, 5,896 assertions, all passing. Pint passes.**
+**Latest result (2026-11-23): 729 tests, 6,504 assertions, all passing. Pint passes.**
 
 Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` covers the deprecated `/api` alias:
 - route parity (48 routes under each prefix, with the same methods, actions, and middleware);
@@ -31,17 +31,20 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
 | Area | Folder | Tests | Assertions |
 |---|---|---|---|
 | Authentication, authorization, public API, API response contract, API versioning, overview, isolation, commands | `tests/Feature/*.php` | 79 | 1,407 |
-| Administrative configuration (Phase 5) | `tests/Feature/Admin` | 60 | 594 |
-| AI components: sanitizer, response checks, provider binding | `tests/Feature/Ai` | 31 | 84 |
-| Citizen concerns: submission, tracking, staff access (Phase 4) | `tests/Feature/Concerns` | 57 | 369 |
-| AI-assisted classification, review, initial assignment (Phase 6) | `tests/Feature/Review` | 42 | 410 |
+| Administrative configuration (Phase 5, routing rules revised in Phase 8) | `tests/Feature/Admin` | 63 | 633 |
+| AI components: sanitizer, response checks, provider binding, Claude adapter (fake transports: request contents, timeouts, failures, empty and malformed answers, network guard, credentials, switches, human confirmation before routing) | `tests/Feature/Ai` | 56 | 187 |
+| Citizen concerns: submission, tracking, staff access (Phase 4) | `tests/Feature/Concerns` | 57 | 376 |
+| AI-assisted classification, review, initial assignment (Phase 6, routing revised in Phase 8) | `tests/Feature/Review` | 45 | 439 |
 | Event requests (Phase 7) | `tests/Feature/EventRequests` | 99 | 672 |
-| Model factories | `tests/Feature/Factories` | 46 | 1,171 |
+| Model factories | `tests/Feature/Factories` | 47 | 1,173 |
 | List filtering and query counts | `tests/Feature/Filtering` | 41 | 328 |
 | List sorting | `tests/Feature/Sorting` | 111 | 398 |
 | Security hardening (CP-07) | `tests/Feature/Security` | 11 | 165 |
 | Concern status lifecycle (Phase 8) | `tests/Feature/Lifecycle` | 44 | 195 |
 | Assignment integrity (Phase 8) | `tests/Feature/Integrity` | 23 | 103 |
+| Automatic routing (Phase 8) | `tests/Feature/Routing` | 21 | 182 |
+| Demo seeder | `tests/Feature/Seeders` | 10 | 103 |
+| Single-origin deployment: React routes and refresh, API/Sanctum/health/asset paths never answered by the React page, JSON 404 for unknown API paths (every method), security headers, CSP, HSTS, trusted proxies, `public/.htaccess`, queue cron entry, production `.env` template | `tests/Feature/Deployment` | 22 | 143 |
 
 **List filtering (`tests/Feature/Filtering`):**
 - `ListFilteringTest`:
@@ -59,6 +62,14 @@ Tests call the official `/api/v1` URLs. `tests/Feature/ApiVersioningTest.php` co
   - the end-date comparison (a plain `<=` misses the last day on SQLite, where dates carry `00:00:00`);
   - the `true`/`false` handling;
   - two eager loads.
+
+**Automatic routing (`tests/Feature/Routing/AutomaticRoutingTest.php`, plus rewritten routing tests in `Admin`, `Review`, `Concerns`, and `Factories`):**
+- **Resolver:** exactly one usable municipal rule routes; none or an unusable one (inactive rule, office, or category, a legacy barangay rule, a barangay office, another category) is `ROUTING_MISSING`; two are `ROUTING_AMBIGUOUS` and nothing is chosen.
+- **Review:** the confirmed category routes without creating an assignment and keeps For Review; an AI suggestion alone never routes; a corrected category routes by the correction; reclassification re-routes and clears a stale office; missing and ambiguous routing are recorded once, internally, with identifiers-only logs.
+- **Confirm and assign with missing or ambiguous routing:** the category and one problem entry are committed, no assignment, `422`; an invalid confirmation is still rolled back completely.
+- **Assignment:** only to the routed office and its personnel; a route that became invalid (office or rule deactivated, office made a barangay office) is refused; a rule changed during the assignment gives `409`; an assigned concern is never re-routed.
+- **Administration:** municipality-wide rules only, municipal offices only, one active rule per category (also under the category lock), legacy rules only deactivated or annotated, coverage (routed, missing, ambiguous), and a preview that ignores the barangay and agrees with the resolver.
+- **Visibility:** residents see the office only once assigned and never routing codes; routing entries contain no resident details.
 
 **Assignment integrity (`tests/Feature/Integrity/AssignmentIntegrityTest.php`):**
 - **Database guard (M2):** the guard is installed by the migrations; a second current assignment is refused; historical rows are unlimited; each concern keeps its own current assignment.
@@ -165,7 +176,7 @@ npx oxlint                              # lint
 npm run build                           # production build
 ```
 
-Latest result (2026-11-21): TypeScript passes, oxlint exits 0, and the build succeeds.
+Latest result (2026-11-23): TypeScript passes, oxlint exits 0, and the build succeeds.
 
 ## 3. Isolated HTTP scripts (`backend/tests/Http`)
 
@@ -178,10 +189,10 @@ bash backend/tests/Http/isolated-ai-review-flow.sh      # port 8013
 bash backend/tests/Http/isolated-event-request-flow.sh  # port 8017
 ```
 
-| Script | What it covers | Latest result (2026-11-21) |
+| Script | What it covers | Latest result (2026-11-23) |
 |---|---|---|
 | Concern flow | Submission, photo handling, tracking, staff access | 26 / 26 |
-| Configuration flow | Offices, accounts, personnel, routing, categories, barangays, sessions | 47 / 47 |
+| Configuration flow | Offices, accounts, personnel, municipality-wide routing (one rule per category, municipal offices only, preview ignoring the barangay), categories, barangays, sessions | 48 / 48 |
 | AI review flow | Queued analysis with the test-only fake classifier, review, initial assignment, the status lifecycle (current assignee only, refused steps, public resolution, private notes, the legacy alias), privacy, logs | 74 / 74 |
 | Event request flow | All 9 endpoints: CSRF, validation, uploads, duplicates, tracking privacy, every role, downloads, decisions, notes, requester update, sessions, lockout, rate limits, mass-assignment / SQL-like / file-name probes | 68 / 68 |
 
@@ -193,9 +204,11 @@ These are **run by hand** and are not part of the automated suite. They cover wh
 |---|---|
 | `mysql/run-migration-verify.sh`: the Phase 7 migration on MySQL 8.4.3 (temporary database `barangayassist_p7_verify`; 31 / 31 on 2026-11-21) | All checks pass: apply, 8-value enum, `is_public` definition, rows kept, rollback refused while internal notes exist, rollback restores the exact schema, re-runs after simulated partial failures, keys and indexes intact |
 | `mysql/run-concurrency.sh`: concurrency on MySQL 8.4.3 (temporary database `barangayassist_p7_concurrency`, REPEATABLE-READ, database cache store) | All checks pass (see below); 19 / 19 on 2026-11-21 with 23 migrations |
-| `mysql/run-assignment-integrity.sh`: migration M2 and assignment concurrency on MySQL 8.4.3 (temporary database `barangayassist_p8_assignment`, REPEATABLE-READ) | 29 / 29 (2026-11-21), see below |
-| `browser/phase6-review-stack.sh`: Phase 6 screens and the Phase 8 status actions in headless Edge on an isolated stack | 32 / 32 (2026-11-21, twice; one earlier run that day stopped at step 29 with "The server could not be reached" from the scratch PHP server and did not recur) |
-| `browser/phase7-event-request-stack.sh`: Phase 7 screens in headless Edge on an isolated stack | 39 / 39 (2026-11-11) |
+| `mysql/run-routing-verification.sh`: automatic routing concurrency on MySQL (temporary database `barangayassist_p8_routing`): competing administrator rules, rule changes racing an assignment, simultaneous confirmations without a route | **Prepared, not yet run** (awaiting approval of the database account and isolation plan) |
+| `mysql/run-assignment-integrity.sh`: migration M2 and assignment concurrency on MySQL 8.4.3 (temporary database `barangayassist_p8_assignment`, REPEATABLE-READ). Fixtures updated on 2026-11-22 to give each office its own category (one active rule per category); **not re-run since** | 29 / 29 (2026-11-21), see below |
+| `browser/phase6-review-stack.sh`: Phase 6 screens, the routed-office-only review form, the administrator routing page, and the Phase 8 status actions in headless Edge on an isolated stack | 39 / 39 (2026-11-22). Earlier: | 32 / 32 (2026-11-21, twice; one earlier run that day stopped at step 29 with "The server could not be reached" from the scratch PHP server and did not recur) |
+| `browser/phase7-event-request-stack.sh`: Phase 7 (event suggestion) screens in headless Edge on an isolated stack | 39 / 39 (2026-11-23, after the Event Suggestions wording change) |
+| `mysql/run-fresh-install-check.sh`: fresh deployment rehearsal on MySQL 8.4.3 (temporary database `barangayassist_fresh_check`): all 23 migrations on an empty database, base seeders twice, migration M2's virtual column, unique index and duplicate refusal, `DemoRoutingSeeder` with `APP_ENV=staging` twice (no duplicates) and its production refusal, M2 rollback and re-apply, baseline migrations refusing a full rollback | 21 / 21 (2026-11-23) |
 
 **Concurrency results:**
 - **Row lock:** a decision waited for a held row lock (about 1.8 s of a 2 s hold), then completed.
@@ -231,3 +244,10 @@ The Phase 6 check covers the AI suggestion panel, review, initial assignment, an
 - **Browsers:** only Microsoft Edge. Real mobile devices were not used; mobile was checked at 390 px by device emulation.
 - **Accessibility:** no formal audit. Pages use labelled controls and accessible names, but no WCAG conformance testing has been done.
 - **Research evaluation:** the ISO/IEC 25010 evaluation, user-acceptance testing, and evaluation of AI classification accuracy (which needs a provider and LGU-validated sample concerns) have not been done.
+
+## Deployment package checks
+
+- `bash deploy/build-package.sh` (2026-11-23): package built outside the repository, built-in checks pass (no `.env`, tests, dev packages, logs, uploads, SQL, or `backend/.htaccess`; required runtime files present). 11,154 files, 69 MB.
+- Production-mode smoke test of the package (`APP_ENV=production`, `APP_DEBUG=false`, throwaway SQLite database, `php artisan serve`): 19 / 19. `/`, `/login`, and nested routes serve the React app; built assets load with the JavaScript type; a missing asset is a 404, not HTML; `/api/v1/health`; JSON 404 for unknown API paths with GET and POST; `401` for staff routes without sign-in; `/sanctum/csrf-cookie`; `/up`; `/.env` is not served; CSP and `nosniff` headers; no trace in error responses; sign-in with the session cookie and CSRF token, then a signed-in staff request.
+- Headless Edge against the packaged app: `/`, `/login`, and `/concerns/submit` render, with **0** Content-Security-Policy violations in the browser console.
+- Not verifiable locally: MariaDB (the host's engine), Apache/LiteSpeed `.htaccess` behaviour, HTTPS, and cron. They are in the online smoke test of `DEPLOYMENT.md`.

@@ -6,16 +6,21 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListRoutingDestinationsRequest;
 use App\Http\Requests\Admin\SaveRoutingDestinationRequest;
 use App\Http\Resources\Admin\RoutingDestinationResource;
+use App\Models\ConcernCategory;
 use App\Models\RoutingDestination;
 use App\Services\RoutingConfigurationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 /**
- * Routing destinations: which office (and optional default personnel) receives
- * each concern category, for one barangay or for every barangay. This is
- * configuration only; no concern is routed or assigned here (Phase 6).
+ * Routing destinations: which municipal office (and optional default personnel)
+ * receives each concern category, for every barangay. This is configuration
+ * only; concerns are routed when a person confirms their category
+ * (ConcernReviewService) and never assigned here. Legacy barangay-specific
+ * rules are listed for review but can only be deactivated or annotated.
  */
 class RoutingDestinationController extends Controller
 {
@@ -38,6 +43,7 @@ class RoutingDestinationController extends Controller
             ->when($request->validated('category_id'), fn ($q, $id) => $q->where('category_id', $id))
             ->when($request->validated('office_id'), fn ($q, $id) => $q->where('office_id', $id))
             ->when($barangay === 'all', fn ($q) => $q->whereNull('barangay_id'))
+            ->when($barangay === 'legacy', fn ($q) => $q->whereNotNull('barangay_id'))
             ->when(is_numeric($barangay), fn ($q) => $q->where('barangay_id', (int) $barangay))
             ->when($request->validated('status'), fn ($q, $status) => $q->where('status', $status))
             // Category or office name; grouped so it narrows the other filters (AND).
@@ -56,7 +62,7 @@ class RoutingDestinationController extends Controller
     {
         Gate::authorize('create', RoutingDestination::class);
 
-        $rule = RoutingDestination::create(['status' => 'active', ...$request->validated()]);
+        $rule = $this->saveWithSingleRuleCheck($request, null, fn () => RoutingDestination::create(['status' => 'active', ...$request->validated()]));
 
         return $this->ok(new RoutingDestinationResource($rule->load(self::RELATIONS)), 201);
     }
@@ -65,9 +71,30 @@ class RoutingDestinationController extends Controller
     {
         Gate::authorize('update', $routingDestination);
 
-        $routingDestination->update($request->validated());
+        $this->saveWithSingleRuleCheck($request, $routingDestination, fn () => tap($routingDestination)->update($request->validated()));
 
         return $this->ok(new RoutingDestinationResource($routingDestination->fresh()->load(self::RELATIONS)));
+    }
+
+    /**
+     * Saves inside a transaction that locks the category row and repeats the RT-6
+     * check (one active municipality-wide rule per category). Two administrators
+     * saving rules for the same category at the same moment are serialized, so the
+     * second sees the first one's rule and gets the same 422 as the form check.
+     */
+    private function saveWithSingleRuleCheck(SaveRoutingDestinationRequest $request, ?RoutingDestination $rule, callable $save): RoutingDestination
+    {
+        return DB::transaction(function () use ($request, $rule, $save) {
+            if ($request->needsSingleRuleCheck()) {
+                ConcernCategory::whereKey($request->resultingCategoryId())->lockForUpdate()->first();
+                $existing = RoutingConfigurationService::activeMunicipalRuleFor($request->resultingCategoryId(), $rule?->routing_id);
+                if ($existing !== null) {
+                    throw ValidationException::withMessages(['category_id' => RoutingConfigurationService::singleRuleMessage($existing)]);
+                }
+            }
+
+            return $save();
+        });
     }
 
     /** Which categories have usable routing, and which have none yet. */
@@ -78,7 +105,15 @@ class RoutingDestinationController extends Controller
         return $this->ok($this->routing->coverage());
     }
 
-    /** Where a concern with this category and barangay would be routed (read-only check). */
+    /**
+     * Where a concern of this category would be routed, using the same municipal
+     * resolver as the review (read-only check). The list has one entry when the
+     * category is routed, none when routing is missing, and several when it is
+     * ambiguous (the resolver then routes nowhere).
+     *
+     * barangay_id is still accepted for older clients but ignored: routing is
+     * municipality-wide (Q8).
+     */
     public function preview(Request $request): JsonResponse
     {
         Gate::authorize('viewAny', RoutingDestination::class);
@@ -87,12 +122,12 @@ class RoutingDestinationController extends Controller
             'barangay_id' => ['nullable', 'integer', 'exists:barangays,barangay_id'],
         ]);
 
-        $destinations = $this->routing->destinationsFor((int) $data['category_id'], isset($data['barangay_id']) ? (int) $data['barangay_id'] : null);
+        $decision = $this->routing->municipalDestination((int) $data['category_id']);
 
-        return $this->ok($destinations->map(fn (RoutingDestination $rule) => [
+        return $this->ok($decision->candidates->map(fn (RoutingDestination $rule) => [
             'routing_id' => $rule->routing_id,
-            'office' => ['office_id' => $rule->office_id, 'office_name' => $rule->office?->office_name, 'barangay_name' => $rule->office?->barangay?->barangay_name],
-            'scope' => $rule->barangay_id === null ? 'all_barangays' : 'barangay',
+            'office' => ['office_id' => $rule->office_id, 'office_name' => $rule->office?->office_name, 'barangay_name' => null],
+            'scope' => 'all_barangays',
             'default_personnel' => RoutingConfigurationService::usableDefaultPersonnel($rule),
         ])->values());
     }
