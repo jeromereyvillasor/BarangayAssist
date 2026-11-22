@@ -18,7 +18,7 @@ cd "$HERE/../../.." || exit 2
 [ -f bootstrap/cache/config.php ] && { echo "Refusing: a cached Laravel config would ignore the environment overrides." >&2; exit 2; }
 UPLOADS="$(mktemp -d)"
 export DB_DATABASE=barangayassist_p8_assignment UPLOADS_ROOT="$(cygpath -m "$UPLOADS" 2>/dev/null || echo "$UPLOADS")" \
-  CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync LOG_CHANNEL=stderr AI_PROVIDER=
+  CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync LOG_CHANNEL=stderr AI_PROVIDER= AI_API_KEY= AI_EXTERNAL_CALLS_ENABLED=false
 
 php "$SCRIPT" create || { rm -rf "$UPLOADS"; exit 2; }
 trap 'php "$SCRIPT" drop; rm -rf "$UPLOADS"' EXIT

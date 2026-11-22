@@ -39,8 +39,8 @@ export const adminService = {
 
   routing: (params: Params): Promise<Paginated<RoutingRule>> => apiGetPaginated<RoutingRule>('/admin/routing-destinations', clean(params)),
   routingCoverage: () => apiGet<RoutingCoverage[]>('/admin/routing-destinations/coverage'),
-  routingPreview: (categoryId: number, barangayId?: number) =>
-    apiGet<RoutingPreviewItem[]>('/admin/routing-destinations/preview', clean({ category_id: categoryId, barangay_id: barangayId })),
+  /** Routing is municipality-wide, so no barangay is sent (the API still accepts and ignores one). */
+  routingPreview: (categoryId: number) => apiGet<RoutingPreviewItem[]>('/admin/routing-destinations/preview', { category_id: categoryId }),
   createRouting: (body: Record<string, unknown>) => apiPost<RoutingRule>('/admin/routing-destinations', body),
   updateRouting: (id: number, body: Record<string, unknown>) => apiPatch<RoutingRule>(`/admin/routing-destinations/${id}`, body),
 

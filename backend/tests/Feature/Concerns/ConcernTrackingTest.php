@@ -94,18 +94,27 @@ class ConcernTrackingTest extends TestCase
             ->assertJsonMissing(['remarks' => 'Internal note: caller seemed upset.']);
     }
 
-    public function test_confirmed_category_and_office_are_shown_once_set_by_staff(): void
+    public function test_the_confirmed_category_is_shown_and_the_office_only_once_assigned(): void
     {
-        $office = Office::create(['office_name' => 'Barangay Maintenance Team']);
+        // After confirmation the concern is routed (office_id set) but still For Review:
+        // the resident sees the category, not the routed office (Q1).
+        $office = Office::create(['office_name' => 'Test Maintenance Office']);
         Concern::sole()->update([
             'category_id' => ConcernCategory::where('category_name', 'Infrastructure')->value('category_id'),
             'office_id' => $office->office_id,
+            'status' => 'for_review',
         ]);
 
         $this->track($this->reference, self::PHONE)
             ->assertOk()
             ->assertJsonPath('data.category', 'Infrastructure')
-            ->assertJsonPath('data.assigned_office', 'Barangay Maintenance Team');
+            ->assertJsonPath('data.assigned_office', null);
+        $this->assertStringNotContainsString('Test Maintenance Office', $this->track($this->reference, self::PHONE)->getContent());
+
+        foreach (['assigned', 'in_progress', 'resolved'] as $status) {
+            Concern::sole()->update(['status' => $status]);
+            $this->track($this->reference, self::PHONE)->assertOk()->assertJsonPath('data.assigned_office', 'Test Maintenance Office');
+        }
     }
 
     public function test_missing_fields_fail_validation(): void

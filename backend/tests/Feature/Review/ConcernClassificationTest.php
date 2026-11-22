@@ -83,15 +83,16 @@ class ConcernClassificationTest extends AdminTestCase
         $this->assertSame(0, DB::table('jobs')->count());
     }
 
-    public function test_completed_suggestion_uses_configured_routing_with_barangay_rules_first(): void
+    public function test_completed_suggestion_uses_the_municipal_route_and_ignores_legacy_barangay_rules(): void
     {
         $fake = $this->useFakeClassifier();
         $infrastructure = $this->categoryId('Infrastructure');
         $municipal = $this->office('Test Municipal Office');
         $barangayOffice = $this->office('Test Poblacion Office', ['barangay_id' => $this->barangayId('Poblacion')]);
-        $default = $this->personnelIn($barangayOffice, Role::ASSIGNED_PERSONNEL, ['full_name' => 'Test Default Personnel']);
-        $this->rule($infrastructure, $municipal);
-        $this->rule($infrastructure, $barangayOffice, $this->barangayId('Poblacion'), $default);
+        $default = $this->personnelIn($municipal, Role::ASSIGNED_PERSONNEL, ['full_name' => 'Test Default Personnel']);
+        $this->rule($infrastructure, $municipal, null, $default);
+        // A legacy barangay-specific rule for the concern's own barangay is not used.
+        $this->rule($infrastructure, $barangayOffice, $this->barangayId('Poblacion'), $this->personnelIn($barangayOffice));
         $fake->respondWith(['category_id' => $infrastructure, 'confidence' => 0.82, 'reason' => 'A broken streetlight is public infrastructure.']);
 
         $concern = $this->submitAndGetConcern();
@@ -101,16 +102,18 @@ class ConcernClassificationTest extends AdminTestCase
         $this->assertSame('completed', $ai->result_status);
         $this->assertSame([FakeClassifier::PROVIDER, FakeClassifier::MODEL], [$ai->provider, $ai->model]);
         $this->assertSame($infrastructure, $ai->suggested_category_id);
-        $this->assertSame($barangayOffice->office_id, $ai->suggested_office_id);
+        $this->assertSame($municipal->office_id, $ai->suggested_office_id);
         $this->assertSame($default->personnel_id, $ai->suggested_personnel_id);
-        $this->assertSame('Test Poblacion Office · Test Default Personnel · Barangay rule: Poblacion', $ai->suggested_route);
+        $this->assertSame('Test Municipal Office · Test Default Personnel · Municipality-wide', $ai->suggested_route);
         $this->assertSame('0.820', $ai->confidence);
         $this->assertSame('A broken streetlight is public infrastructure.', $ai->explanation);
         $this->assertNull($ai->error_message);
         $this->assertFalse($ai->isUncertain());
         $this->assertTrue($ai->hasUsableSuggestion());
 
-        // The AI only suggests: the concern's final fields stay empty.
+        // The AI only suggests: the concern's final fields stay empty. In particular the
+        // suggested office is NOT an authoritative route: concerns.office_id stays empty
+        // until a person confirms the category.
         $concern->refresh();
         $this->assertSame('for_review', $concern->status);
         $this->assertNull($concern->category_id);
@@ -122,7 +125,7 @@ class ConcernClassificationTest extends AdminTestCase
     public function test_no_destination_is_invented_when_no_rule_applies(): void
     {
         $this->useFakeClassifier()->respondWith(['category_id' => $this->categoryId('Sanitation'), 'confidence' => 0.4]);
-        // A rule for another category and one for another barangay do not apply.
+        // A rule for another category and a legacy barangay-specific rule do not apply.
         $this->rule($this->categoryId('Infrastructure'), $this->office());
         $this->rule($this->categoryId('Sanitation'), $this->office('Test Labasan Office'), $this->barangayId('Labasan'));
 
@@ -135,6 +138,22 @@ class ConcernClassificationTest extends AdminTestCase
         $this->assertNull($ai->suggested_personnel_id);
         $this->assertNull($ai->suggested_route);
         $this->assertTrue($ai->isUncertain(), 'confidence 0.4 is below the 0.6 threshold');
+    }
+
+    public function test_ambiguous_routing_gives_no_suggested_destination(): void
+    {
+        $sanitation = $this->categoryId('Sanitation');
+        $this->rule($sanitation, $this->office('Test First Office'));
+        $this->rule($sanitation, $this->office('Test Second Office'));
+        $this->useFakeClassifier()->respondWith(['category_id' => $sanitation]);
+
+        $concern = $this->submitAndGetConcern();
+        $this->work();
+
+        $ai = AiClassification::sole();
+        $this->assertSame($sanitation, $ai->suggested_category_id);
+        $this->assertSame([null, null, null], [$ai->suggested_office_id, $ai->suggested_personnel_id, $ai->suggested_route]);
+        $this->assertNull($concern->fresh()->office_id);
     }
 
     public function test_default_personnel_who_cannot_be_assigned_are_not_suggested(): void
@@ -150,7 +169,7 @@ class ConcernClassificationTest extends AdminTestCase
         $ai = AiClassification::sole();
         $this->assertSame($office->office_id, $ai->suggested_office_id);
         $this->assertNull($ai->suggested_personnel_id);
-        $this->assertSame('Test Municipal Office · All barangays', $ai->suggested_route);
+        $this->assertSame('Test Municipal Office · Municipality-wide', $ai->suggested_route);
     }
 
     public function test_invalid_answer_keeps_nothing_and_still_moves_to_review(): void

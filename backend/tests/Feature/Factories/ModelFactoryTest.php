@@ -365,17 +365,27 @@ class ModelFactoryTest extends AdminTestCase
 
     // --- Assignment: usable routing and eligible personnel -------------------------
 
-    public function test_an_assigned_concern_has_a_usable_routing_destination(): void
+    public function test_an_assigned_concern_is_assigned_to_its_categorys_municipal_route(): void
     {
         $concern = Concern::factory()->assigned()->create()->fresh();
 
-        $this->assertTrue(app(RoutingConfigurationService::class)->isUsableDestination($concern->category_id, $concern->barangay_id, $concern->office_id));
+        $this->assertSame($concern->office_id, app(RoutingConfigurationService::class)->municipalDestination($concern->category_id)->officeId());
 
-        // The created rule is scoped to the concern's barangay and names the assignee.
+        // The created rule is municipality-wide and names the assignee.
         $rule = RoutingDestination::where('category_id', $concern->category_id)->where('office_id', $concern->office_id)->sole();
-        $this->assertSame($concern->barangay_id, $rule->barangay_id);
+        $this->assertNull($rule->barangay_id);
         $this->assertSame($concern->currentAssignment->assigned_personnel_id, $rule->personnel_id);
         $this->assertSame('active', $rule->status);
+    }
+
+    public function test_default_assignees_join_the_routed_office_so_many_concerns_share_one_route(): void
+    {
+        $category = ConcernCategory::where('category_name', 'Sanitation')->firstOrFail();
+        $concerns = collect(range(1, 8))->map(fn () => Concern::factory()->assigned()->create(['category_id' => $category->category_id])->fresh());
+
+        $this->assertSame(1, $concerns->pluck('office_id')->unique()->count());
+        $this->assertSame(1, RoutingDestination::where('category_id', $category->category_id)->count());
+        $this->assertSame(8, $concerns->map(fn (Concern $c) => $c->currentAssignment->assigned_personnel_id)->unique()->count());
     }
 
     public function test_an_existing_usable_rule_is_reused(): void
@@ -389,69 +399,67 @@ class ModelFactoryTest extends AdminTestCase
         $this->assertSame(1, RoutingDestination::count());
     }
 
-    public function test_an_unusable_existing_rule_is_not_changed(): void
+    public function test_a_category_routed_elsewhere_is_replaced_by_one_routed_to_the_assignee(): void
     {
+        $sanitation = ConcernCategory::where('category_name', 'Sanitation')->value('category_id');
+        $environment = ConcernCategory::where('category_name', 'Environment')->value('category_id');
+        $elsewhere = Office::factory()->create();
+        RoutingDestination::create(['category_id' => $sanitation, 'office_id' => $elsewhere->office_id]);
         $assignee = Personnel::factory()->create();
-        $categoryId = ConcernCategory::where('category_name', 'Sanitation')->value('category_id');
-        $barangayId = Barangay::where('barangay_name', 'Poblacion')->value('barangay_id');
-        $rule = RoutingDestination::create(['category_id' => $categoryId, 'office_id' => $assignee->office_id, 'barangay_id' => $barangayId, 'status' => 'inactive']);
+        RoutingDestination::create(['category_id' => $environment, 'office_id' => $assignee->office_id]);
 
-        $this->assertRefused(
-            fn () => Concern::factory()->assigned($assignee)->create(['category_id' => $categoryId, 'barangay_id' => $barangayId]),
-            'exists but is not usable',
-        );
+        $concern = Concern::factory()->assigned($assignee)->create(['category_id' => $sanitation])->fresh();
 
-        $this->assertSame('inactive', $rule->fresh()->status);
-        $this->assertSame(0, Assignment::count());
-        $this->assertSame(0, Concern::count());
+        // The existing routing configuration is unchanged; the concern uses the category routed to the assignee.
+        $this->assertSame([$environment, $assignee->office_id], [$concern->category_id, $concern->office_id]);
+        $this->assertSame(2, RoutingDestination::count());
+        $this->assertSame($elsewhere->office_id, app(RoutingConfigurationService::class)->municipalDestination($sanitation)->officeId());
     }
 
-    public function test_an_inactive_general_rule_is_not_worked_around(): void
+    public function test_an_inactive_municipal_rule_is_not_worked_around(): void
     {
-        // An administrator made the municipality-wide rule inactive; no barangay rule exists.
+        // An administrator made the rule inactive: the factory does not add another one.
         $assignee = Personnel::factory()->create();
         $categoryId = ConcernCategory::where('category_name', 'Sanitation')->value('category_id');
         $general = RoutingDestination::create(['category_id' => $categoryId, 'office_id' => $assignee->office_id, 'barangay_id' => null, 'status' => 'inactive']);
 
         $this->assertRefused(
-            fn () => Concern::factory()->assigned($assignee)->create(['category_id' => $categoryId, 'barangay_id' => $this->barangayId('Poblacion')]),
+            fn () => Concern::factory()->assigned($assignee)->create(['category_id' => $categoryId]),
             'exists but is not usable',
         );
 
-        // No barangay rule was added to route around the inactive one.
         $this->assertSame([$general->routing_id], RoutingDestination::pluck('routing_id')->all());
         $this->assertSame('inactive', $general->fresh()->status);
         $this->assertSame(0, Concern::count());
     }
 
-    public function test_an_inactive_rule_for_another_barangay_does_not_block(): void
+    public function test_legacy_barangay_rules_are_ignored_and_never_changed(): void
     {
         $assignee = Personnel::factory()->create();
         $categoryId = ConcernCategory::where('category_name', 'Sanitation')->value('category_id');
-        $other = RoutingDestination::create(['category_id' => $categoryId, 'office_id' => $assignee->office_id, 'barangay_id' => $this->barangayId('Tawas'), 'status' => 'inactive']);
+        $legacy = RoutingDestination::create(['category_id' => $categoryId, 'office_id' => $assignee->office_id, 'barangay_id' => $this->barangayId('Tawas'), 'status' => 'inactive']);
 
         $concern = Concern::factory()->assigned($assignee)->create(['category_id' => $categoryId, 'barangay_id' => $this->barangayId('Poblacion')]);
 
         $this->assertSame('assigned', $concern->fresh()->status);
-        $this->assertTrue(RoutingDestination::where('barangay_id', $this->barangayId('Poblacion'))->where('status', 'active')->exists());
-        $this->assertSame('inactive', $other->fresh()->status);
+        $this->assertTrue(RoutingDestination::where('category_id', $categoryId)->whereNull('barangay_id')->where('status', 'active')->exists());
+        $this->assertSame(['inactive', $this->barangayId('Tawas')], [$legacy->fresh()->status, $legacy->fresh()->barangay_id]);
     }
 
-    public function test_a_barangay_office_only_receives_concerns_from_its_own_barangay(): void
+    public function test_barangay_offices_cannot_receive_concerns(): void
     {
         $tawasOffice = Office::factory()->inBarangay($this->barangayId('Tawas'))->create();
         $assignee = Personnel::factory()->inOffice($tawasOffice)->create();
 
-        $this->assertRefused(
-            fn () => Concern::factory()->assigned($assignee)->create(['barangay_id' => $this->barangayId('Poblacion')]),
-            'only receives concerns from its own barangay',
-        );
+        foreach (['Poblacion', 'Tawas'] as $barangay) {
+            $this->assertRefused(
+                fn () => Concern::factory()->assigned($assignee)->create(['barangay_id' => $this->barangayId($barangay)]),
+                'Only municipal offices are routing destinations',
+                $barangay,
+            );
+        }
         $this->assertSame(0, RoutingDestination::count());
-
-        // From its own barangay it works, with a rule for that barangay.
-        $concern = Concern::factory()->assigned($assignee)->create(['barangay_id' => $this->barangayId('Tawas')]);
-        $this->assertSame($tawasOffice->office_id, $concern->fresh()->office_id);
-        $this->assertSame([$this->barangayId('Tawas')], RoutingDestination::pluck('barangay_id')->all());
+        $this->assertSame(0, Concern::count());
     }
 
     private function barangayId(string $name): int
@@ -471,29 +479,28 @@ class ModelFactoryTest extends AdminTestCase
     }
 
     /**
-     * An assignee and category whose office has an inactive (unusable) rule for
-     * Poblacion, so assigned() is refused there after the concern is inserted.
+     * An assignee whose office has an inactive (unusable) municipality-wide rule for
+     * Sanitation, so assigned() is refused for Sanitation after the concern is inserted.
      *
-     * @return array{0: Personnel, 1: int, 2: int}
+     * @return array{0: Personnel, 1: int}
      */
     private function blockedRoute(): array
     {
         $assignee = Personnel::factory()->create();
         $categoryId = ConcernCategory::where('category_name', 'Sanitation')->value('category_id');
-        $blocked = Barangay::where('barangay_name', 'Poblacion')->value('barangay_id');
-        RoutingDestination::create(['category_id' => $categoryId, 'office_id' => $assignee->office_id, 'barangay_id' => $blocked, 'status' => 'inactive']);
+        RoutingDestination::create(['category_id' => $categoryId, 'office_id' => $assignee->office_id, 'barangay_id' => null, 'status' => 'inactive']);
 
-        return [$assignee, $categoryId, $blocked];
+        return [$assignee, $categoryId];
     }
 
     public function test_a_failed_assigned_creation_leaves_no_partial_records(): void
     {
-        [$assignee, $categoryId, $blocked] = $this->blockedRoute();
+        [$assignee, $categoryId] = $this->blockedRoute();
         $before = $this->rowCounts();
 
         // The refusal happens after the concern, its reviewer, and two history rows were written.
         $this->assertRefused(
-            fn () => Concern::factory()->assigned($assignee)->create(['category_id' => $categoryId, 'barangay_id' => $blocked]),
+            fn () => Concern::factory()->assigned($assignee)->create(['category_id' => $categoryId]),
             'exists but is not usable',
         );
 
@@ -502,23 +509,23 @@ class ModelFactoryTest extends AdminTestCase
 
     public function test_a_failed_batch_creation_is_rolled_back_completely(): void
     {
-        [$assignee, $categoryId, $blocked] = $this->blockedRoute();
-        $usable = Barangay::where('barangay_name', 'Tawas')->value('barangay_id');
+        [$assignee, $blockedCategory] = $this->blockedRoute();
+        $usableCategory = ConcernCategory::where('category_name', 'Infrastructure')->value('category_id');
         $before = $this->rowCounts();
 
         // The first concern would be fully created (with a new routing rule and an
         // assignment) before the second one is refused.
         $this->assertRefused(
             fn () => Concern::factory()->count(2)->assigned($assignee)
-                ->sequence(['barangay_id' => $usable], ['barangay_id' => $blocked])
-                ->create(['category_id' => $categoryId]),
+                ->sequence(['category_id' => $usableCategory], ['category_id' => $blockedCategory])
+                ->create(),
             'exists but is not usable',
         );
 
         $this->assertSame($before, $this->rowCounts());
 
         // The test's own transaction is intact: creation still works afterwards.
-        $concern = Concern::factory()->assigned($assignee)->create(['category_id' => $categoryId, 'barangay_id' => $usable]);
+        $concern = Concern::factory()->assigned($assignee)->create(['category_id' => $usableCategory]);
         $this->assertSame('assigned', $concern->fresh()->status);
         $this->assertSame(1, $concern->assignments()->count());
     }

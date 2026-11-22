@@ -26,7 +26,7 @@ const submitSchema = z
     contact_number: z
       .string()
       .trim()
-      .min(1, 'Enter a mobile number so the request can be tracked.')
+      .min(1, 'Enter a mobile number so the suggestion can be tracked.')
       .refine((value) => normalizePhilippineMobile(value) !== null, 'Enter a valid Philippine mobile number, for example 0917 123 4567.'),
     contact_email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address, or leave it blank.').max(190)]),
     barangay_id: z.string().min(1, 'Select the barangay where the event will be held.'),
@@ -84,8 +84,8 @@ function Confirmation({ receipt, onSubmitAnother }: { receipt: EventRequestRecei
   return (
     <Container className="py-12">
       <div className="max-w-2xl">
-        <p className="text-eyebrow text-brand">Event request submitted</p>
-        <h1 className="text-title mt-1">Your event request has been received</h1>
+        <p className="text-eyebrow text-brand">Event suggestion submitted</p>
+        <h1 className="text-title mt-1">Your event suggestion has been received</h1>
         <p className="mt-2 text-ink-muted">
           Submitted {formatDateTime(receipt.submitted_at)}. Authorized personnel will review it and record their decision.
         </p>
@@ -101,12 +101,12 @@ function Confirmation({ receipt, onSubmitAnother }: { receipt: EventRequestRecei
         </div>
 
         <Alert tone="warning" title="Keep this reference number" className="mt-6">
-          You need the reference number and the mobile number you entered to track this request and to send any update personnel ask for. The number cannot
+          You need the reference number and the mobile number you entered to track this suggestion and to send any update personnel ask for. The number cannot
           be recovered if it is lost.
         </Alert>
 
         <div className="mt-8 flex flex-wrap gap-3">
-          <ButtonLink to={`/event-requests/track?ref=${encodeURIComponent(receipt.reference_no)}`}>Track this request</ButtonLink>
+          <ButtonLink to={`/event-requests/track?ref=${encodeURIComponent(receipt.reference_no)}`}>Track this suggestion</ButtonLink>
           <Button variant="secondary" onClick={onSubmitAnother}>
             Submit another request
           </Button>
@@ -185,20 +185,20 @@ export function EventRequestSubmitPage() {
   return (
     <Container className="py-12">
       <PageHeader
-        eyebrow="Barangay Event Requests"
-        title="Submit a Barangay Event Request"
+        eyebrow="Barangay Event Suggestions"
+        title="Submit a Barangay Event Suggestion"
         description="Ask the LGU or your barangay to evaluate a planned community event or activity. No account is needed."
       />
 
       <Alert tone="info" title="Submitting does not mean approval" className="mt-6 max-w-3xl">
-        Authorized personnel review every request and record an approval, a rejection, or a request for more information. An online request does not
+        Authorized personnel review every suggestion and record an approval, a rejection, or a request for more information. An online request does not
         reserve a venue or guarantee funding, equipment, or other resources.
       </Alert>
 
       <div className="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="max-w-3xl space-y-8" aria-label="Event request form">
+        <form onSubmit={handleSubmit(onSubmit)} noValidate className="max-w-3xl space-y-8" aria-label="Event suggestion form">
           {formError && (
-            <Alert tone="danger" title="The event request was not submitted">
+            <Alert tone="danger" title="The event suggestion was not submitted">
               {formError}
             </Alert>
           )}
@@ -264,11 +264,11 @@ export function EventRequestSubmitPage() {
           <div className="space-y-4 border-t border-line pt-6">
             {/* Interim notice pending LGU and Data Protection Officer approval (E13). */}
             <p className="max-w-2xl text-xs text-ink-muted">
-              The information you provide is used only to evaluate this event request by authorized LGU and barangay personnel. Your contact details are
+              The information you provide is used only to evaluate this event suggestion by authorized LGU and barangay personnel. Your contact details are
               never shown on the tracking page.
             </p>
             <Button type="submit" size="lg" loading={isSubmitting} disabled={!!documentsError}>
-              Submit event request
+              Submit event suggestion
             </Button>
           </div>
         </form>
@@ -278,7 +278,7 @@ export function EventRequestSubmitPage() {
             <h2 className="font-semibold">What happens next</h2>
             <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-ink-muted">
               <li>You receive a reference number.</li>
-              <li>Authorized personnel review the request.</li>
+              <li>Authorized personnel review the suggestion.</li>
               <li>They approve it, reject it with a reason, or ask you for more information or changes.</li>
               <li>You follow the decision with your reference and mobile number.</li>
             </ol>
@@ -292,7 +292,7 @@ export function EventRequestSubmitPage() {
           </div>
           <p>
             <Link to="/event-requests/track" className="font-medium">
-              Already submitted? Track an event request
+              Already submitted? Track an event suggestion
             </Link>
           </p>
         </aside>

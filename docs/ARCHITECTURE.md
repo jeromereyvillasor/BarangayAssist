@@ -5,10 +5,14 @@ This document describes BarangayAssist **as it is currently implemented**. The c
 - Phase 7 (event requests) is implemented and committed (`9c74b80`).
 - Phase 8 is in progress:
   - the concern status lifecycle (Assigned → In Progress → Resolved, by the current assignee) is merged (pull request #9);
-  - assignment integrity is implemented on `feature/assignment-integrity`. `ConcernReviewService` is the only code that creates assignments. It locks rows in a fixed order (the concern, then the office, the personnel record, and the accounts by ascending `user_id`), and the database guard M2 allows one current assignment per concern;
-  - routing, automatic assignment, dashboards, and reports are not implemented yet; see `REQUIREMENTS_SPECIFICATION.md`.
+  - assignment integrity is merged (pull request #10). `ConcernReviewService` is the only code that creates assignments, and the database guard M2 allows one current assignment per concern;
+  - automatic municipal routing is implemented on `feature/automatic-routing`:
+    - **Responsibilities:** the AI suggests a category; a person confirms it; `RoutingConfigurationService::municipalDestination()` (returning a `RoutingDecision`) decides the office; a reviewer chooses personnel of that office.
+    - **One resolver** for the review, the AI suggestion, the reviewer's routing options, and the administrator preview and coverage.
+    - **Lock order in an assignment:** the concern row, then the routing rule, then the office, the personnel record, and the accounts by ascending `user_id`. Administrator rule saves lock the category row before the rule.
+  - automatic personnel assignment, dashboards, and reports are not implemented yet; see `REQUIREMENTS_SPECIFICATION.md`.
 
-The system has been run only in local development (Laragon on Windows); **no production deployment has been done**.
+The system has been run only in local development (Laragon on Windows); **no production deployment has been done yet**. Deployment as one origin (Laravel serving the API and the built React app from `public/`) is prepared and rehearsed: see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Layers
 
@@ -88,8 +92,10 @@ The two workflows use separate tables, models, services, controllers, and pages.
 - **Interface:** `App\Services\Ai\Contracts\ConcernClassifier`.
   - `UnconfiguredClassifier` is the default, used whenever no provider is configured. Every analysis is recorded as `failed` / `not_configured`, and personnel classify the concern manually.
   - `FakeClassifier` is bound only when `APP_ENV=testing` and `AI_PROVIDER=fake`, for automated and isolated tests.
-- **No external AI provider is connected.** Choosing a provider and enabling external processing need LGU and Data Protection Officer approval.
-- **How it runs:** a public submission queues one `ClassifyConcern` job after its transaction commits. A queue worker (`php artisan queue:work`) processes it.
+  - `ClaudeClassifier` (Anthropic Claude, official PHP SDK) is bound only when `AI_PROVIDER=anthropic`, `AI_API_KEY` is set, and `AI_EXTERNAL_CALLS_ENABLED=true`. The switch is off by default, and real resident data needs Data Protection Officer approval (D15) first.
+- **Claude request:** model `claude-opus-5-5` (or `AI_MODEL`), low effort, a JSON schema that allows only the active category IDs or `null`, then `ClassifierResponseValidator`. The SDK sends through a Guzzle client that enforces `AI_TIMEOUT_SECONDS` and `AI_CONNECT_TIMEOUT_SECONDS` (the SDK's own timeout option is advisory only), with SDK retries off and tracing disabled.
+- **Failures:** timeouts, connection errors, 429 and 5xx throw `TransientClassifierException` and the job retries; other HTTP errors, refusals and unusable answers are recorded as failed or invalid. Unexpected errors are rethrown with the original class name only, so the API key cannot reach a log through a stack trace.
+- **How it runs:** a public submission queues one `ClassifyConcern` job after its transaction commits. A queue worker (`php artisan queue:work`) processes it; the job holds only the concern ID and reads the description and settings when it runs, so restart the worker (`php artisan queue:restart`) after changing `.env`.
 - **What the AI may choose:** only a category from the active categories. The office and personnel come from the configured routing rules (`RoutingConfigurationService`), never from the AI.
 
 ## Files
@@ -107,4 +113,4 @@ The two workflows use separate tables, models, services, controllers, and pages.
 
 - `backend/.htaccess` denies all direct web access, because Laragon's Apache serves `C:\laragon\www`.
 - The API is served by `php artisan serve`, and the frontend by `npm run dev`.
-- There is no production web-server, HTTPS, backup, or deployment configuration yet.
+- Deployment configuration is prepared (`deploy/`, [DEPLOYMENT.md](DEPLOYMENT.md)): SPA fallback route (`SpaController`), security headers, queue cron through the scheduler, production `.env` template. HTTPS, the host web server, and backups are verified only once deployed.

@@ -19,16 +19,19 @@ Values and wording marked **[Interim]** are placeholders pending confirmation by
 ### 1.2 AI-assisted analysis (advisory only)
 - **When:** a queue worker runs the job.
 - **What the classifier receives:** only the description, with phone numbers and email addresses removed, plus the list of active categories.
-- **Current situation:** no external provider is connected, so every live analysis is recorded as **failed / not configured**.
-- **If a category is suggested:** the office and default personnel come from the configured routing rules (barangay-specific rules first); with no rule, no destination is suggested.
+- **Provider:** Claude (Anthropic), used only when `AI_PROVIDER=anthropic`, `AI_API_KEY`, and `AI_EXTERNAL_CALLS_ENABLED=true` are set. External calls are **off by default**; then every analysis is recorded as **failed / not configured** and staff classify manually. Real resident data needs DPO approval (D15); before that, only synthetic defense testing.
+- **If Claude fails:** timeouts, connection errors, 429 and 5xx are retried once by the queue; other errors, refusals and unusable answers are recorded at once. The concern still moves to For Review and is classified manually.
+- **If a category is suggested:** the suggested office and default personnel come from the municipal routing resolver, for staff information only; with no single route, no destination is suggested. **The suggestion never routes the concern.**
 - **The record:** each final outcome is stored once and never edited.
 - **Status change:** a Submitted concern moves to **For Review**, with the public remark "Your concern is now under review." **[Interim wording]**
 
 ### 1.3 Human review (Administrator or Authorized Personnel)
 - **When allowed:** while the concern is Submitted or For Review, before it is assigned. Manual review works with or without an AI result.
-- **Category only:** the reviewer confirms a category. The concern stays (or becomes) For Review and the classification can be revised until assignment.
-- **Category, office, and personnel:** also creates the **initial assignment**. The concern becomes **Assigned**, with the public remark "Your concern has been assigned to the responsible office." **[Interim wording]**
-- **Office and personnel rules:** the office must be a configured routing destination for that category and barangay, and the personnel must meet the eligibility rules in `ROLES_AND_PERMISSIONS.md`.
+- **Automatic routing:** confirming a category routes the concern to the one municipal office configured for that category (for every barangay). Staff see "Routed to: …"; the concern stays For Review and no one is assigned yet. The office cannot be chosen by hand.
+- **Missing or ambiguous routing:** no rule, or more than one active rule, for the category. The concern stays For Review with no office, an internal `ROUTING_MISSING` or `ROUTING_AMBIGUOUS` entry is recorded once, and assignment is blocked until an Administrator fixes the routing rules.
+- **Category only:** the reviewer confirms a category. The concern stays (or becomes) For Review and the classification can be revised (and re-routed) until assignment.
+- **Category and personnel:** also creates the **initial assignment**, to personnel of the routed office. The concern becomes **Assigned**, with the public remark "Your concern has been assigned to the responsible office." **[Interim wording]** If routing is missing or ambiguous at that moment, the category is still saved and the problem recorded, but no one is assigned (`422`).
+- **Personnel rules:** the personnel must belong to the routed office and meet the eligibility rules in `ROLES_AND_PERMISSIONS.md`. A routing rule changed while the assignment runs is refused with `409`.
 - **Remarks:** required when the decision differs from a usable AI suggestion.
 - **The record:** each decision adds an internal history entry, and the AI row records who reviewed it and whether the decision matched.
 - **Changed in the meantime:** if the AI suggestion changed, or the concern was already assigned, the review is refused with `409`.
@@ -57,12 +60,15 @@ Values and wording marked **[Interim]** are placeholders pending confirmation by
 
 ### 1.5 Tracking (public)
 - **How:** the reference number plus the mobile number used.
-- **Shown:** status, barangay, location, description, the confirmed category and office (once confirmed), and the public history.
+- **Shown:** status, barangay, location, description, the confirmed category (once confirmed), the office (only once the concern is Assigned or later), and the public history. Internal routing entries are never shown.
 - **Never shown:** contact details, staff names, internal remarks, or AI data.
 
 ---
 
-## 2. Barangay event requests
+## 2. Barangay event suggestions
+
+> **Terminology:** the feature is called **Event Suggestions** in everything users see. The code, API paths (`/api/v1/event-requests`, `/api/v1/staff/event-requests`), JSON fields, tables, and the `BA-E-` reference prefix keep the original `event_request` names for compatibility (REQUIREMENTS_SPECIFICATION.md 9.1). "Event request" in this document means an event suggestion.
+
 
 **AI is not used.** Every decision is made and recorded by authorized personnel.
 
@@ -117,7 +123,7 @@ Values and wording marked **[Interim]** are placeholders pending confirmation by
   - documents can be added, up to 3 in total.
 - **What cannot change:** barangay, organizer, and mobile number.
 - **Rules:** the date limits apply only if the date changes. The duplicate rule applies if the title or date changes.
-- **The record:** a public "Updated by the requester" entry with the response and a change summary. Purpose and email are recorded only as "updated", not their content.
+- **The record:** a public "Updated by the submitter" entry with the response and a change summary. Purpose and email are recorded only as "updated", not their content.
 
 ### 2.4 Staff review (Administrator or Authorized Personnel)
 - **List:** filters for status, "awaiting decision", barangay, reference or title search, and date range.
@@ -136,6 +142,6 @@ Values and wording marked **[Interim]** are placeholders pending confirmation by
 - **Offices:** municipal or barangay level.
 - **Staff accounts:** Authorized and Assigned Personnel only.
 - **Personnel:** link an active staff account to an active office.
-- **Routing destinations:** a category to an office for one barangay or all barangays, optionally with default personnel. Includes coverage and preview views.
+- **Routing destinations:** a category to one **municipal** office for every barangay, optionally with suggested default personnel; one active rule per category. Includes a routing summary (routed, no route, ambiguous), a preview, and a "Review needed" list of legacy barangay-specific rules, which can only be deactivated or annotated.
 
 **No delete endpoints:** records are deactivated so historical submissions stay valid. **No real offices, personnel, or routing rules are seeded**; the LGU must provide them. The 36 barangays and 5 categories in the seed must be verified by the LGU.

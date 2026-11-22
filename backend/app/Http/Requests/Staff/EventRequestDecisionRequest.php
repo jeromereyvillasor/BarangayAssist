@@ -45,7 +45,7 @@ class EventRequestDecisionRequest extends FormRequest
         return [function (Validator $validator) {
             $remarks = $this->input('remarks');
             if (in_array($this->input('action'), EventRequestDecisionService::REMARKS_REQUIRED, true) && is_string($remarks) && mb_strlen($remarks) < 10) {
-                $validator->errors()->add('remarks', 'Write at least 10 characters so the requester understands the decision.');
+                $validator->errors()->add('remarks', 'Write at least 10 characters so the submitter understands the decision.');
             }
         }];
     }
@@ -57,10 +57,10 @@ class EventRequestDecisionRequest extends FormRequest
             'action.required' => 'Choose a decision.',
             'action.in' => 'Choose a decision from the list.',
             'remarks.required' => $this->input('action') === 'reject'
-                ? 'Give the reason for rejecting the request.'
-                : 'Explain what the requester needs to provide or change.',
+                ? 'Give the reason for rejecting the suggestion.'
+                : 'Explain what the submitter needs to provide or change.',
             'remarks.max' => 'Keep the remarks under 1,000 characters.',
-            'expected_history_id.required' => 'Reload the request and try again.',
+            'expected_history_id.required' => 'Reload the suggestion and try again.',
         ];
     }
 }

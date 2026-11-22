@@ -23,6 +23,9 @@ php artisan tinker --execute="
 \$office = App\Models\Office::create(['office_name' => 'Test Municipal Office']);
 \$person = App\Models\Personnel::create(['user_id' => \$worker->user_id, 'office_id' => \$office->office_id, 'position' => 'Test field worker']);
 App\Models\RoutingDestination::create(['category_id' => App\Models\ConcernCategory::where('category_name', 'Infrastructure')->value('category_id'), 'office_id' => \$office->office_id, 'personnel_id' => \$person->personnel_id]);
+// A legacy barangay-specific rule and a barangay office, as older data may contain them (never used for routing).
+\$brgyOffice = App\Models\Office::create(['office_name' => 'Test Barangay Office', 'barangay_id' => 28]);
+App\Models\RoutingDestination::create(['category_id' => App\Models\ConcernCategory::where('category_name', 'Environment')->value('category_id'), 'office_id' => \$brgyOffice->office_id, 'barangay_id' => 28]);
 \$svc = app(App\Services\Concerns\ConcernSubmissionService::class);
 foreach ([['UI Resident A', 'Purok 3', 'The streetlight post is a broken infrastructure hazard near the court.'], ['UI Resident B', 'Purok 1', 'Loud karaoke every night until two in the morning.']] as [\$n, \$l, \$d]) {
   \$svc->submit(['barangay_id' => 28, 'submitter_name' => \$n, 'contact_number' => '09171234567', 'contact_email' => null, 'location' => \$l, 'description' => \$d], null);

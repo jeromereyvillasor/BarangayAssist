@@ -66,7 +66,8 @@ fi
 
 export APP_URL="$BASE" DB_CONNECTION=sqlite DB_DATABASE="$WORK/database.sqlite" UPLOADS_ROOT="$WORK/uploads" UPLOAD_DISK=uploads \
   CACHE_STORE=database SESSION_DRIVER=database QUEUE_CONNECTION=database LOG_CHANNEL=stderr VIEW_COMPILED_PATH="$WORK/views" \
-  SANCTUM_STATEFUL_DOMAINS="127.0.0.1:${PORT}" EVENT_SUBMIT_MAX=100 EVENT_TRACK_PER_MINUTE=100 EVENT_RESUBMIT_MAX=100
+  SANCTUM_STATEFUL_DOMAINS="127.0.0.1:${PORT}" EVENT_SUBMIT_MAX=100 EVENT_TRACK_PER_MINUTE=100 EVENT_RESUBMIT_MAX=100 \
+  AI_PROVIDER= AI_API_KEY= AI_EXTERNAL_CALLS_ENABLED=false
 mkdir -p "$UPLOADS_ROOT" "$VIEW_COMPILED_PATH"
 touch "$DB_DATABASE"
 case "$DB_DATABASE" in "$WORK"/*) ;; *) echo "Refusing to run: DB_DATABASE is not inside the temp directory." >&2; exit 2 ;; esac
@@ -120,7 +121,7 @@ REF="$(echo "$SUB" | json data.reference_no)"
 expect "valid submission with two documents returns only reference, status, and time" "submitted|reference_no,status,submitted_at" "$(echo "$SUB" | json data.status)|$(echo "$SUB" | php -r 'echo implode(",", array_keys(json_decode(stream_get_contents(STDIN), true)["data"] ?? []));')"
 expect "reference number has the BA-E-YYYY-XXXXXXXX format" 1 "$(php -r 'echo preg_match("/^BA-E-\d{4}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/", $argv[1]);' "$REF")"
 expect "both documents were stored privately in the scratch uploads folder" 2 "$(find "$UPLOADS_ROOT/event-requests" -type f | wc -l)"
-expect "duplicate open request is refused" "422|$(echo "An open event request with this title and date already exists for this mobile number. Track it with the reference number you received.")" "$(submit '  isolated youth BASKETBALL league ' -o /dev/null -w '%{http_code}')|$(submit 'Isolated Youth Basketball League' | json errors.event_title.0)"
+expect "duplicate open request is refused" "422|$(echo "An open event suggestion with this title and date already exists for this mobile number. Track it with the reference number you received.")" "$(submit '  isolated youth BASKETBALL league ' -o /dev/null -w '%{http_code}')|$(submit 'Isolated Youth Basketball League' | json errors.event_title.0)"
 expect "PDF with JavaScript is refused" "documents.0" "$(submit 'Script PDF event' -F "documents[]=@$(winpath "$WORK/script.pdf");type=application/pdf" | php -r 'echo implode(",", array_keys(json_decode(stream_get_contents(STDIN), true)["errors"] ?? []));')"
 expect "text file named .pdf is refused" 422 "$(submit 'Fake PDF event' -F "documents[]=@$(winpath "$WORK/fake.pdf");type=application/pdf" -o /dev/null -w '%{http_code}')"
 expect "four documents are refused" "documents" "$(submit 'Four documents event' -F "$PNG" -F "$PNG" -F "$PDF" -F "$PDF" | php -r 'echo implode(",", array_keys(json_decode(stream_get_contents(STDIN), true)["errors"] ?? []));')"

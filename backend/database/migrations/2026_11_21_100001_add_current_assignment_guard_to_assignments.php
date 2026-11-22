@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
  * Phase 8, decision D9 (migration M2): at most one CURRENT assignment per concern,
  * enforced by the database. Historical rows (is_current = 0) are unlimited.
  *
- * - MySQL: a VIRTUAL generated column current_concern_id = IF(is_current = 1,
+ * - MySQL and MariaDB: a VIRTUAL generated column current_concern_id = IF(is_current = 1,
  *   concern_id, NULL) with a unique index. NULLs never collide, so only current
  *   rows are constrained. It must be VIRTUAL: MySQL refuses a STORED generated
  *   column whose base column (concern_id) has a cascading foreign key
@@ -52,7 +52,7 @@ return new class extends Migration
             return;
         }
 
-        if (DB::getDriverName() === 'mysql') {
+        if ($this->isMysqlFamily()) {
             if (! Schema::hasColumn(self::TABLE, self::COLUMN)) {
                 DB::statement('ALTER TABLE `assignments` ADD COLUMN `current_concern_id` INT UNSIGNED '
                     .'GENERATED ALWAYS AS (IF(`is_current` = 1, `concern_id`, NULL)) VIRTUAL AFTER `is_current`');
@@ -68,14 +68,24 @@ return new class extends Migration
     public function down(): void
     {
         if ($this->hasIndex()) {
-            DB::statement(DB::getDriverName() === 'mysql'
+            DB::statement($this->isMysqlFamily()
                 ? 'ALTER TABLE `assignments` DROP INDEX `uq_assignments_current_concern`'
                 : 'DROP INDEX uq_assignments_current_concern');
         }
 
-        if (DB::getDriverName() === 'mysql' && Schema::hasColumn(self::TABLE, self::COLUMN)) {
+        if ($this->isMysqlFamily() && Schema::hasColumn(self::TABLE, self::COLUMN)) {
             DB::statement('ALTER TABLE `assignments` DROP COLUMN `current_concern_id`');
         }
+    }
+
+    /**
+     * MySQL and MariaDB (Laravel's "mysql" and "mariadb" drivers) both get the
+     * generated column. Without "mariadb" here, a MariaDB connection would fall
+     * through to the SQLite-only partial index statement and fail.
+     */
+    private function isMysqlFamily(): bool
+    {
+        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
     }
 
     private function hasIndex(): bool

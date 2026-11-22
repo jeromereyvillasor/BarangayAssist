@@ -54,7 +54,7 @@ Configurable concern categories.
 - **Columns:** `description`, `status`
 
 ### 7. `concerns`
-Citizen concern submissions. `category_id` and `office_id` hold the **final human-confirmed** classification and routing. Both are NULL until a reviewer confirms them.
+Citizen concern submissions. `category_id` holds the **final human-confirmed** category. Since automatic routing, `office_id` is the **routed municipal office**: set when a reviewer confirms the category, cleared when the confirmed category has no single route, and kept once the concern is assigned. Both are NULL until a reviewer confirms the category. Residents see the office only from Assigned onwards.
 - **PK:** `concern_id`
 - **Unique:** `reference_no`
 - **FK:**
@@ -122,6 +122,7 @@ Every concern status change, progress note, and resolution note.
 - **PK:** `history_id`
 - **FK:** `concern_id` → `concerns`, `updated_by` → `users` (NULL for system entries)
 - **Columns:** `previous_status`, `new_status`, `remarks`, `is_resolution`, `is_public`, `updated_at`
+- **Routing problems (Phase 8):** an internal entry (`is_public = 0`, `for_review → for_review`) whose remarks begin with `ROUTING_MISSING: ` or `ROUTING_AMBIGUOUS: `, followed by a staff explanation with category and office names only. Not repeated while the concern stays unrouted with the same problem. No new column.
 - **Use (Phase 6):** the system adds a public `submitted → for_review` entry after the first analysis outcome (or a reviewer does, when classifying first). Each review decision adds an internal entry (`is_public = 0`, `for_review → for_review`) that records the decision, whether it matched the AI suggestion, and the remarks. The initial assignment adds a public `for_review → assigned` entry. Public remarks use neutral interim wording.
 - **Use (Phase 8):** the current assignee adds a public `assigned → in_progress` entry (interim wording) and a public `in_progress → resolved` entry carrying the resolution remark, with `is_resolution = 1`. An optional internal note is a separate entry with `is_public = 0` and the same `previous_status` and `new_status` (no status change). No schema change was needed.
 
@@ -159,6 +160,9 @@ Review decisions, status changes, requester updates, and internal notes for even
 
 ### Supporting: `routing_destinations`
 Maps a category to the office, and optionally the default personnel, that should receive it. A NULL `barangay_id` means the rule applies to every barangay.
+- **Automatic routing (Phase 8):** only active rules with a NULL `barangay_id`, an active category, and an active **municipal** office (`offices.barangay_id` NULL) are used, and only when exactly one such rule exists for the category. At most one active municipality-wide rule per category is enforced by the application (under a lock on the category row); there is **no new database constraint and no migration**.
+- **Legacy rules:** rows with a `barangay_id` are kept but never used; they can only be deactivated or have their notes changed.
+- **Default personnel** (`personnel_id`) is only a suggestion for the reviewer.
 - **PK:** `routing_id`
 - **FK:**
   - `category_id` → `concern_categories`
@@ -227,6 +231,18 @@ Created in Phase 1 for sequential reference numbers.
 - Configuration records (barangays, offices, categories, personnel) use `ON DELETE RESTRICT` and are deactivated through `status` rather than deleted, so historical submissions stay valid.
 - Child records of a concern or event request (attachments, AI results, assignments, history) cascade on delete. The application does not expose deletion of submissions.
 - Users referenced as reviewers or confirmers cannot be deleted (`RESTRICT`); accounts are deactivated instead.
+
+### Routing configuration audit (read only)
+Before deploying automatic routing, the project owner runs `backend/tests/Manual/mysql/routing-audit.sql` by hand in phpMyAdmin against `barangayassist_db`. It is `SELECT`-only inside `START TRANSACTION READ ONLY` and returns configuration names and counts, never resident details. It lists:
+1. legacy barangay-specific rules;
+2. barangay offices used by rules;
+3. active categories with no route;
+4. categories with more than one active municipality-wide rule;
+5. municipality-wide rules that are not usable, and why;
+6. confirmed but unassigned concerns per category;
+7. assigned concerns whose office is no longer the route.
+
+**If query 3 or 4 returns rows, a configuration decision is needed before deployment;** nothing is changed automatically.
 
 ## Laravel framework tables
 

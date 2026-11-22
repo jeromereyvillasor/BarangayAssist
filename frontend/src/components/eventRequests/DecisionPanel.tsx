@@ -12,9 +12,9 @@ import { eventRequestActionLabels, eventRequestStatusLabels } from '../../utils/
 
 /** What each action does, in plain language. */
 const descriptions: Record<EventRequestAction, string> = {
-  start_review: 'Mark the request as under review. The requester sees "For Review".',
-  request_information: 'Ask the requester for more details or documents. The request waits for their update.',
-  request_revision: 'Ask the requester to change the request details. The request waits for their update.',
+  start_review: 'Mark the suggestion as under review. The submitter sees "For Review".',
+  request_information: 'Ask the submitter for more details or documents. The suggestion waits for their update.',
+  request_revision: 'Ask the submitter to change the suggestion details. The suggestion waits for their update.',
   approve: 'Record the approval. This decision is final.',
   reject: 'Record the rejection with a reason. This decision is final.',
 }
@@ -23,7 +23,7 @@ const REMARKS_REQUIRED: EventRequestAction[] = ['request_information', 'request_
 
 function remarksLabel(action: EventRequestAction | ''): string {
   if (action === 'reject') return 'Reason for rejection'
-  if (action === 'request_information' || action === 'request_revision') return 'What the requester needs to provide or change'
+  if (action === 'request_information' || action === 'request_revision') return 'What the submitter needs to provide or change'
   if (action === 'approve') return 'Conditions or remarks'
   return 'Remarks'
 }
@@ -65,7 +65,7 @@ export function DecisionPanel({ request, onChanged }: DecisionPanelProps) {
     }
     const text = remarks.trim()
     if (required && text.length < 10) {
-      setRemarksError(text.length === 0 ? (action === 'reject' ? 'Give the reason for rejecting the request.' : 'Explain what the requester needs to provide or change.') : 'Write at least 10 characters so the requester understands the decision.')
+      setRemarksError(text.length === 0 ? (action === 'reject' ? 'Give the reason for rejecting the suggestion.' : 'Explain what the submitter needs to provide or change.') : 'Write at least 10 characters so the submitter understands the decision.')
       return
     }
     if (text.length > 1000) {
@@ -97,11 +97,11 @@ export function DecisionPanel({ request, onChanged }: DecisionPanelProps) {
   return (
     <div className="space-y-4">
       {request.status === 'for_revision' && (
-        <p className="text-sm text-ink-muted">Waiting for the requester&apos;s update. You can still reject the request, with a reason, if no update is received.</p>
+        <p className="text-sm text-ink-muted">Waiting for the submitter&apos;s update. You can still reject the suggestion, with a reason, if no update is received.</p>
       )}
 
       {formError && (
-        <Alert tone={formError.conflict ? 'warning' : 'danger'} title={formError.conflict ? 'This request changed' : 'The decision was not recorded'}>
+        <Alert tone={formError.conflict ? 'warning' : 'danger'} title={formError.conflict ? 'This suggestion changed' : 'The decision was not recorded'}>
           <p>{formError.message}</p>
           {formError.conflict && (
             <Button variant="secondary" size="sm" className="mt-3" onClick={onChanged}>
@@ -140,7 +140,7 @@ export function DecisionPanel({ request, onChanged }: DecisionPanelProps) {
         label={remarksLabel(action)}
         required={required}
         error={remarksError}
-        hint="Shown to the requester on the tracking page. Your name is not shown to them."
+        hint="Shown to the submitter on the tracking page. Your name is not shown to them."
       >
         {(p) => <Textarea {...p} rows={4} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />}
       </Field>
@@ -151,7 +151,7 @@ export function DecisionPanel({ request, onChanged }: DecisionPanelProps) {
 
       <ConfirmDialog
         open={confirming}
-        title={action ? `${eventRequestActionLabels[action]} this request?` : 'Record decision'}
+        title={action ? `${eventRequestActionLabels[action]} this suggestion?` : 'Record decision'}
         confirmLabel={action ? eventRequestActionLabels[action] : 'Record decision'}
         destructive={action === 'reject'}
         loading={saving}
@@ -161,7 +161,7 @@ export function DecisionPanel({ request, onChanged }: DecisionPanelProps) {
         <p className="text-sm">{action && descriptions[action]}</p>
         {remarks.trim() && (
           <div className="mt-3">
-            <p className="text-label text-ink-muted">Remarks the requester will see</p>
+            <p className="text-label text-ink-muted">Remarks the submitter will see</p>
             <p className="mt-1 text-sm whitespace-pre-line">{remarks.trim()}</p>
           </div>
         )}

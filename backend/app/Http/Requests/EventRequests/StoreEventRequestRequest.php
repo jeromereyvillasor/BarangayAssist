@@ -47,7 +47,7 @@ class StoreEventRequestRequest extends FormRequest
             'barangay_id.required' => 'Select the barangay where the event will be held.',
             'barangay_id.exists' => 'Select a barangay from the list.',
             'organizer_name.required' => 'Enter the name of the organizer or requesting group.',
-            'contact_number.required' => 'Enter a mobile number so the request can be tracked.',
+            'contact_number.required' => 'Enter a mobile number so the suggestion can be tracked.',
             ...EventRequestRules::messages(),
         ];
     }

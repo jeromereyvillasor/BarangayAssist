@@ -25,7 +25,7 @@ use Throwable;
  */
 class EventRequestResubmissionService
 {
-    public const NOT_WAITING_MESSAGE = 'This request is not waiting for your update.';
+    public const NOT_WAITING_MESSAGE = 'This suggestion is not waiting for your update.';
 
     private const LABELS = [
         'event_title' => 'Title',

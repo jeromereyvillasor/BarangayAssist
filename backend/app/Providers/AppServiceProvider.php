@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\Ai\ClaudeClassifier;
 use App\Services\Ai\Contracts\ConcernClassifier;
 use App\Services\Ai\FakeClassifier;
 use App\Services\Ai\UnconfiguredClassifier;
@@ -17,13 +18,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // AI classifier (Phase 6). No external provider adapter exists yet (D1), and
-        // external processing awaits LGU/DPO approval (D8). The fake classifier is
-        // available only to automated tests, so the live database never receives
-        // fake suggestions. Every other setting means "not configured".
+        // AI classifier. Claude (Anthropic) is used only when AI_PROVIDER=anthropic,
+        // AI_API_KEY is set, and the explicit switch AI_EXTERNAL_CALLS_ENABLED=true
+        // (REQUIREMENTS_SPECIFICATION.md AI-2). The fake classifier is available only to
+        // automated tests, so the live database never receives fake suggestions. Every
+        // other setting means "not configured": staff classify manually.
         $this->app->singleton(ConcernClassifier::class, function ($app) {
             if (config('barangayassist.ai.provider') === FakeClassifier::PROVIDER && $app->environment('testing')) {
                 return $app->make(FakeClassifier::class);
+            }
+
+            if (ClaudeClassifier::isConfigured()) {
+                return $app->make(ClaudeClassifier::class);
             }
 
             return new UnconfiguredClassifier;

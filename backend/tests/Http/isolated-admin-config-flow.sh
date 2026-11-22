@@ -32,6 +32,7 @@ pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; FAILED=1; }
 expect() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 json() { php -r '$v = json_decode(stream_get_contents(STDIN), true); foreach (explode(".", $argv[1]) as $k) { $v = is_array($v) ? ($v[$k] ?? null) : null; } echo $v === null ? "" : (is_scalar($v) ? $v : json_encode($v));' "$1"; }
+jcount() { php -r '$v = json_decode(stream_get_contents(STDIN), true); foreach (explode(".", $argv[1]) as $k) { $v = is_array($v) ? ($v[$k] ?? null) : null; } echo is_array($v) ? count($v) : -1;' "$1"; }
 snapshot() { find storage -type f ! -name .gitignore -printf '%P %s %T@\n' | sort; }
 
 # One cookie jar per signed-in user.
@@ -48,7 +49,7 @@ fi
 
 export APP_URL="$BASE" DB_CONNECTION=sqlite DB_DATABASE="$WORK/database.sqlite" UPLOADS_ROOT="$WORK/uploads" UPLOAD_DISK=uploads \
   CACHE_STORE=database SESSION_DRIVER=database QUEUE_CONNECTION=sync LOG_CHANNEL=stderr VIEW_COMPILED_PATH="$WORK/views" \
-  SANCTUM_STATEFUL_DOMAINS="127.0.0.1:${PORT}"
+  SANCTUM_STATEFUL_DOMAINS="127.0.0.1:${PORT}" AI_PROVIDER= AI_API_KEY= AI_EXTERNAL_CALLS_ENABLED=false
 mkdir -p "$UPLOADS_ROOT" "$VIEW_COMPILED_PATH"
 touch "$DB_DATABASE"
 case "$DB_DATABASE" in "$WORK"/*) ;; *) echo "Refusing to run: DB_DATABASE is not inside the temp directory." >&2; exit 2 ;; esac
@@ -109,15 +110,21 @@ expect "staff linked to the municipal office" "Test Municipal Office" "$(echo "$
 expect "duplicate personnel link rejected" 422 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"user_id\":${STAFF_ID},\"office_id\":${MUNI_ID},\"position\":\"Again\"}" "$BASE/api/v1/admin/personnel")"
 
 # ------------------------------------------------------------- routing destinations
+# Automatic routing: municipality-wide rules only, municipal offices only, one active rule per category.
 RULE="$(send admin POST /api/v1/admin/routing-destinations "{\"category_id\":1,\"office_id\":${MUNI_ID},\"personnel_id\":${PERSON_ID}}")"
-expect "every-barangay routing rule created" all_barangays "$(echo "$RULE" | json data.scope)"
-expect "duplicate every-barangay rule rejected" 422 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":1,\"office_id\":${MUNI_ID}}" "$BASE/api/v1/admin/routing-destinations")"
-expect "barangay office cannot take another barangay's concerns" 422 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":1,\"office_id\":${BRGY_OFFICE_ID},\"barangay_id\":16}" "$BASE/api/v1/admin/routing-destinations")"
-expect "barangay-specific rule created" 201 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":1,\"office_id\":${BRGY_OFFICE_ID},\"barangay_id\":28}" "$BASE/api/v1/admin/routing-destinations")"
+RULE_ID="$(echo "$RULE" | json data.routing_id)"
+expect "municipality-wide routing rule created" "all_barangays|" "$(echo "$RULE" | json data.scope)|$(echo "$RULE" | json data.legacy)"
+expect "duplicate rule for the same office rejected" 422 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":1,\"office_id\":${MUNI_ID}}" "$BASE/api/v1/admin/routing-destinations")"
+SECOND_ID="$(send admin POST /api/v1/admin/offices '{"office_name":"Test Second Municipal Office"}' | json data.office_id)"
+expect "a second active rule for the category is rejected" 422 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":1,\"office_id\":${SECOND_ID}}" "$BASE/api/v1/admin/routing-destinations")"
+expect "barangay-specific rules are no longer accepted" 422 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":2,\"office_id\":${MUNI_ID},\"barangay_id\":28}" "$BASE/api/v1/admin/routing-destinations")"
+expect "barangay offices are not routing destinations" 422 "$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":2,\"office_id\":${BRGY_OFFICE_ID}}" "$BASE/api/v1/admin/routing-destinations")"
 PREVIEW="$(as admin "$BASE/api/v1/admin/routing-destinations/preview?category_id=1&barangay_id=28")"
-expect "preview lists the barangay office first" "Test Barangay Office" "$(echo "$PREVIEW" | json data.0.office.office_name)"
-expect "preview includes the default personnel" "Isolated Field Worker" "$(echo "$PREVIEW" | json data.1.default_personnel.full_name)"
-expect "coverage marks the category as routed" 1 "$(as admin "$BASE/api/v1/admin/routing-destinations/coverage" | php -r 'foreach (json_decode(stream_get_contents(STDIN), true)["data"] as $c) { if ($c["category_id"] === 1) echo $c["covered"] ? 1 : 0; }')"
+expect "preview shows the one municipal route and ignores the barangay" "1|Test Municipal Office|Isolated Field Worker" "$(echo "$PREVIEW" | jcount data)|$(echo "$PREVIEW" | json data.0.office.office_name)|$(echo "$PREVIEW" | json data.0.default_personnel.full_name)"
+expect "preview without a barangay gives the same route" "Test Municipal Office" "$(as admin "$BASE/api/v1/admin/routing-destinations/preview?category_id=1" | json data.0.office.office_name)"
+expect "coverage marks the category as routed" "routed|1" "$(as admin "$BASE/api/v1/admin/routing-destinations/coverage" | php -r 'foreach (json_decode(stream_get_contents(STDIN), true)["data"] as $c) { if ($c["category_id"] === 1) echo $c["routing_status"]."|".($c["covered"] ? 1 : 0); }')"
+expect "the rule can be deactivated and the second office takes over" "inactive|201" "$(send admin PATCH "/api/v1/admin/routing-destinations/${RULE_ID}" '{"status":"inactive"}' | json data.status)|$(code admin -X POST -H 'Content-Type: application/json' -d "{\"category_id\":1,\"office_id\":${SECOND_ID}}" "$BASE/api/v1/admin/routing-destinations")"
+expect "reactivating the first rule is refused while the second is active" 422 "$(code admin -X PATCH -H 'Content-Type: application/json' -d '{"status":"active"}' "$BASE/api/v1/admin/routing-destinations/${RULE_ID}")"
 
 # ---------------------------------------------------- categories and barangays
 CAT_ID="$(send admin POST /api/v1/admin/categories '{"category_name":"Isolated Test Category"}' | json data.category_id)"
@@ -141,11 +148,9 @@ expect "the deactivated account's session is signed out" 401 "$(code staff "$BAS
 expect "the deactivated account cannot sign in again" 403 "$(sign_in staff worker@isolated.test "$NEW_STAFF_PW")"
 expect "records cannot be deleted" 405 "$(code admin -X DELETE "$BASE/api/v1/admin/offices/${MUNI_ID}")"
 
-# ----------------------------------------------------- inactive barangay routing rules
-expect "barangay rule for Poblacion counted before deactivation" 1 "$(as admin "$BASE/api/v1/admin/routing-destinations/coverage" | php -r 'foreach (json_decode(stream_get_contents(STDIN), true)["data"] as $c) { if ($c["category_id"] === 1) echo $c["barangay_specific_rules"]; }')"
+# ------------------------------------------------- routing does not depend on the barangay
 expect "administrator deactivates Poblacion" inactive "$(send admin PATCH /api/v1/admin/barangays/28 '{"status":"inactive"}' | json data.status)"
-expect "rules scoped to an inactive barangay stop counting" 0 "$(as admin "$BASE/api/v1/admin/routing-destinations/coverage" | php -r 'foreach (json_decode(stream_get_contents(STDIN), true)["data"] as $c) { if ($c["category_id"] === 1) echo $c["barangay_specific_rules"]; }')"
-expect "municipality-wide routing still applies to that barangay" "Test Municipal Office" "$(as admin "$BASE/api/v1/admin/routing-destinations/preview?category_id=1&barangay_id=28" | json data.0.office.office_name)"
+expect "municipality-wide routing is the same for that barangay" "Test Second Municipal Office" "$(as admin "$BASE/api/v1/admin/routing-destinations/preview?category_id=1&barangay_id=28" | json data.0.office.office_name)"
 expect "staff barangay list still includes the inactive barangay" inactive "$(as reviewer "$BASE/api/v1/staff/barangays" | php -r 'foreach (json_decode(stream_get_contents(STDIN), true)["data"] as $b) { if ($b["barangay_id"] === 28) echo $b["status"]; }')"
 expect "status filters reject unsupported values" 422 "$(code admin "$BASE/api/v1/admin/offices?status=locked")"
 

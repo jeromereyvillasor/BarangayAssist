@@ -11,6 +11,8 @@
  *   B. concurrency: row locks, simultaneous assignments of one concern, simultaneous raw
  *      inserts, account / membership / office / reviewer deactivation racing an
  *      assignment (both orders), simultaneous status updates, and deadlock freedom.
+ *      Since automatic routing (Phase 8), each fixture office routes its own category
+ *      (one active municipality-wide rule per category) and assignments go to that office.
  * Simultaneous actors are separate PHP processes with their own connections.
  *
  * Run it through run-assignment-integrity.sh, which exports the overrides and always
@@ -36,6 +38,7 @@ use App\Models\User;
 use App\Services\Concerns\ConcernReviewService;
 use App\Services\Concerns\ConcernStatusService;
 use App\Services\Concerns\ConcernSubmissionService;
+use App\Services\RoutingConfigurationService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Artisan;
@@ -59,6 +62,35 @@ chdir($backend);
 require $backend.'/vendor/autoload.php';
 $app = require $backend.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+
+// Safe error output: never the host, port, user, password, DSN, or a stack trace.
+// Laravel's console error screen (which prints traces with connection arguments) is
+// replaced; database errors are reported by SQLSTATE and MySQL error number only.
+function dbErrorCode(Throwable $e): string
+{
+    $info = $e instanceof PDOException && is_array($e->errorInfo) ? $e->errorInfo : [];
+    $state = $info[0] ?? (preg_match('/SQLSTATE\[(\w+)\]/', $e->getMessage(), $m) === 1 ? $m[1] : 'unknown');
+    $code = $info[1] ?? (is_int($e->getCode()) && $e->getCode() !== 0 ? $e->getCode() : 'unknown');
+
+    return "SQLSTATE {$state}, MySQL error {$code}";
+}
+/** Removes Laravel's "(Connection: …, Host: …, Port: …, Database: …, SQL: …)" suffix and any account name. */
+function safeMessage(string $message): string
+{
+    $message = preg_replace('/ \(Connection: .*\)$/s', ' (connection details hidden)', $message);
+
+    return preg_replace("/for user '[^']*'@'[^']*'/", 'for user <hidden>', $message);
+}
+function failSafely(string $what, Throwable $e): never
+{
+    fwrite(STDERR, "Could not {$what} (".dbErrorCode($e)."). Connection details are not shown; check that MySQL is running and the account's privileges.\n");
+    exit(2);
+}
+set_exception_handler(function (Throwable $e): void {
+    fwrite(STDERR, 'Stopped: '.($e instanceof PDOException ? 'database error ('.dbErrorCode($e).')' : get_class($e).': '.safeMessage($e->getMessage()))
+        .". No stack trace or connection details are shown.\n");
+    exit(2);
+});
 if (app()->environment('production')) {
     fwrite(STDERR, "Refusing: never run verification scripts with APP_ENV=production.\n");
     exit(2);
@@ -72,7 +104,11 @@ if (config('database.default') !== 'mysql' || $cfg['database'] !== TEMP_DB) {
 
 function serverPdo(array $cfg): PDO
 {
-    return new PDO("mysql:host={$cfg['host']};port={$cfg['port']}", $cfg['username'], $cfg['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    try {
+        return new PDO("mysql:host={$cfg['host']};port={$cfg['port']}", $cfg['username'], $cfg['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    } catch (PDOException $e) {
+        failSafely('connect to the MySQL server', $e);
+    }
 }
 function databases(PDO $pdo): array
 {
@@ -108,6 +144,13 @@ if ($mode === 'drop') {
 if (DB::connection()->getDatabaseName() !== TEMP_DB || DB::connection()->getDriverName() !== 'mysql') {
     fwrite(STDERR, 'Refusing: connected to '.DB::connection()->getDatabaseName()."\n");
     exit(2);
+}
+
+// Open the temporary-database connection now, so a failure is reported safely.
+try {
+    DB::connection()->getPdo();
+} catch (Throwable $e) {
+    failSafely('connect to the temporary database '.TEMP_DB, $e);
 }
 
 // ------------------------------------------------------------------ worker mode
@@ -149,13 +192,13 @@ if ($mode === 'worker') {
     } catch (ConflictHttpException $e) {
         $result = ['task' => $task, 'ok' => false, 'conflict' => true, 'message' => $e->getMessage()];
     } catch (UniqueConstraintViolationException $e) {
-        $result = ['task' => $task, 'ok' => false, 'unique' => true, 'message' => substr($e->getMessage(), 0, 120)];
+        $result = ['task' => $task, 'ok' => false, 'unique' => true, 'message' => substr(safeMessage($e->getMessage()), 0, 120)];
     } catch (ValidationException $e) {
         $result = ['task' => $task, 'ok' => false, 'validation' => true, 'message' => collect($e->errors())->flatten()->first()];
     } catch (AccessDeniedHttpException $e) {
         $result = ['task' => $task, 'ok' => false, 'forbidden' => true, 'message' => $e->getMessage()];
     } catch (Throwable $e) {
-        $result = ['task' => $task, 'ok' => false, 'error' => class_basename($e), 'message' => substr($e->getMessage(), 0, 200)];
+        $result = ['task' => $task, 'ok' => false, 'error' => class_basename($e), 'message' => substr(safeMessage($e->getMessage()), 0, 200)];
     }
     $result['ms'] = (int) round((microtime(true) - $t0) * 1000);
     echo json_encode($result);
@@ -205,7 +248,7 @@ function artisan(string $command, array $args = []): array
 
         return [$code, trim(Artisan::output())];
     } catch (Throwable $e) {
-        return [1, get_class($e).': '.$e->getMessage()];
+        return [1, get_class($e).': '.safeMessage($e->getMessage())];
     }
 }
 function createTable(): string
@@ -251,7 +294,10 @@ $p2 = $person('Integrity Worker Two');
 $submission = app(ConcernSubmissionService::class);
 $newConcern = fn () => $submission->submit(['barangay_id' => 28, 'submitter_name' => 'Integrity Test Resident', 'contact_number' => '09171234567', 'contact_email' => null, 'location' => 'Temporary database only', 'description' => 'Integrity test concern in the temporary database only.'], null);
 $aiId = fn (Concern $c) => AiClassification::where('concern_id', $c->concern_id)->max('ai_id');
-$assignArgs = fn (Concern $c, Personnel $p, User $r) => ['concern' => $c->concern_id, 'reviewer' => $r->user_id, 'ai_id' => $aiId($c), 'category' => $infrastructure, 'office' => $p->office_id, 'personnel' => $p->personnel_id];
+// Automatic routing (Phase 8): the category decides the office, and each category has one
+// active municipality-wide rule, so every fixture office routes a category of its own.
+$assignArgs = fn (Concern $c, Personnel $p, User $r, ?int $category = null) => ['concern' => $c->concern_id, 'reviewer' => $r->user_id, 'ai_id' => $aiId($c), 'category' => $category ?? $infrastructure, 'office' => $p->office_id, 'personnel' => $p->personnel_id];
+$raceCategories = ['account' => 'Sanitation', 'membership' => 'Environment', 'office' => 'Public Safety'];
 
 $dup = $newConcern();
 foreach ([true, true] as $current) {
@@ -349,13 +395,14 @@ $races = [
 ];
 foreach ($races as $label => $target) {
     $raceOffice = Office::create(['office_name' => "Race Office {$label}"]);
-    RoutingDestination::create(['category_id' => $infrastructure, 'office_id' => $raceOffice->office_id]);
+    $raceCategory = ConcernCategory::where('category_name', $raceCategories[$label])->value('category_id');
+    RoutingDestination::create(['category_id' => $raceCategory, 'office_id' => $raceOffice->office_id]);
     $worker = $person("Race Worker {$label} first", $raceOffice);
     $t = $target($worker);
     $c = $newConcern();
     [$deactivate, $assign] = simultaneously([
         ['deactivate_slow', [...$t, 'hold_seconds' => 2.0]],
-        ['assign', [...$assignArgs($c, $worker, $reviewer1), 'offset' => 0.3]],
+        ['assign', [...$assignArgs($c, $worker, $reviewer1, $raceCategory), 'offset' => 0.3]],
     ]);
     check("B4. {$label} deactivated first: the assignment waits for it and is refused", $deactivate['ok'] && ! $assign['ok'] && ($assign['validation'] ?? false) && $assign['message'] === $t['expect'] && $assign['ms'] >= 1500 && Assignment::where('concern_id', $c->concern_id)->doesntExist(), json_encode($assign));
 
@@ -366,7 +413,7 @@ foreach ($races as $label => $target) {
     $t2 = $target($worker2);
     $c2 = $newConcern();
     [$assign2, $deactivate2] = simultaneously([
-        ['assign_slow', [...$assignArgs($c2, $worker2, $reviewer1), 'hold_seconds' => 2.0]],
+        ['assign_slow', [...$assignArgs($c2, $worker2, $reviewer1, $raceCategory), 'hold_seconds' => 2.0]],
         ['deactivate', [...$t2, 'offset' => 0.3]],
     ]);
     $after = DB::table($t2['table'])->where($t2['key'], $t2['id'])->value($t2['column']);
@@ -418,6 +465,9 @@ for ($i = 1; $i <= 10; $i++) {
 check('B8. assignments and status updates touching the same person at once: no deadlocks or failures (10 of 10 rounds)', $clean === 10, implode(' | ', array_slice($errors, 0, 2)));
 
 check('B9. final invariant: no concern has more than one current assignment', maxCurrentPerConcern() === 1);
+$routing = app(RoutingConfigurationService::class);
+check('    every fixture category still routes to exactly one office (no ambiguous routing)', collect(['Infrastructure', ...array_values($raceCategories)])
+    ->every(fn (string $name) => $routing->municipalDestination(ConcernCategory::where('category_name', $name)->value('category_id'))->routed()));
 check('    every assigned or in-progress concern has exactly one current assignment', DB::selectOne("SELECT COUNT(*) n FROM concerns c WHERE c.status IN ('assigned','in_progress','resolved') AND (SELECT COUNT(*) FROM assignments a WHERE a.concern_id = c.concern_id AND a.is_current = 1) <> 1")->n == 0);
 
 echo "\n".($failed === 0 ? 'All assignment integrity checks passed.' : "{$failed} check(s) FAILED.")."\n";

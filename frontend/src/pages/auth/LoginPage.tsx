@@ -73,12 +73,12 @@ export function LoginPage() {
           <p className="text-eyebrow text-brand">Staff workspace</p>
           <h1 className="text-title mt-1">Sign in to BarangayAssist</h1>
           <p className="mt-3 text-ink-muted">
-            For authorized LGU and barangay personnel who review citizen concerns, confirm assignments, and evaluate event requests.
+            For authorized LGU and barangay personnel who review citizen concerns, confirm assignments, and evaluate event suggestions.
           </p>
           <div className="mt-8 border-t border-line pt-6 text-sm">
             <h2 className="font-semibold">Are you a resident?</h2>
             <p className="mt-1 text-ink-muted">
-              You do not need an account. Submit a concern or event request, then follow it with the reference number you receive.
+              You do not need an account. Submit a concern or event suggestion, then follow it with the reference number you receive.
             </p>
             <p className="mt-3">
               <Link to="/" className="font-medium">

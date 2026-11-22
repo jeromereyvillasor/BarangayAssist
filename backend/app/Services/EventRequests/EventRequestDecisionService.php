@@ -19,7 +19,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 class EventRequestDecisionService
 {
-    public const STALE_MESSAGE = 'This request changed since you opened it. Reload to see the latest.';
+    public const STALE_MESSAGE = 'This event suggestion changed since you opened it. Reload to see the latest.';
 
     /**
      * Allowed transitions. Requester resubmission (for_revision → for_review)
@@ -57,7 +57,7 @@ class EventRequestDecisionService
             $transition = self::TRANSITIONS[$action];
 
             if (! in_array($locked->status, $transition['from'], true)) {
-                throw new ConflictHttpException('This action is not available while the request is '.self::STATUS_LABELS[$locked->status].'.');
+                throw new ConflictHttpException('This action is not available while the suggestion is '.self::STATUS_LABELS[$locked->status].'.');
             }
 
             $latestId = (int) EventRequestHistory::where('event_request_id', $locked->event_request_id)->max('history_id');

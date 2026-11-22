@@ -88,7 +88,7 @@ export function refineEventDetails(values: { event_type: string; event_type_othe
 export function documentsProblem(files: File[], existingCount = 0): string | null {
   if (files.length + existingCount > EVENT_RULES.maxDocuments) {
     return existingCount > 0
-      ? `A request can have at most ${EVENT_RULES.maxDocuments} documents in total; ${existingCount} already attached.`
+      ? `A suggestion can have at most ${EVENT_RULES.maxDocuments} documents in total; ${existingCount} already attached.`
       : `Attach at most ${EVENT_RULES.maxDocuments} documents.`
   }
   for (const file of files) {

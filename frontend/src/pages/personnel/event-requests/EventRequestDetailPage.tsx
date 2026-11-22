@@ -72,7 +72,7 @@ function EventRequestDetail({ request, onChanged }: { request: StaffEventRequest
     <>
       <div className="flex flex-col gap-3 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="text-eyebrow text-brand">Barangay event request</p>
+          <p className="text-eyebrow text-brand">Barangay event suggestion</p>
           <h1 className="mt-1 text-2xl font-semibold">{request.event_title}</h1>
           <p className="mt-1 font-mono text-sm tracking-wide break-all text-ink-muted">{request.reference_no}</p>
           <p className="mt-1 text-sm text-ink-muted">Submitted {formatDateTime(request.submitted_at)}</p>
@@ -84,7 +84,7 @@ function EventRequestDetail({ request, onChanged }: { request: StaffEventRequest
 
       <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-8">
-          <Section title="Request">
+          <Section title="Suggestion">
             <dl className="border-t border-line">
               <Detail label="Type">{request.event_type}</Detail>
               <Detail label="Barangay">{request.barangay.barangay_name ?? '—'}</Detail>
@@ -114,7 +114,7 @@ function EventRequestDetail({ request, onChanged }: { request: StaffEventRequest
                 remarks: h.remarks,
                 updatedAt: h.updated_at,
                 internal: !h.is_public,
-                meta: [h.recorded_by, h.is_public ? 'Visible to requester' : 'Internal'].join(' · '),
+                meta: [h.recorded_by, h.is_public ? 'Visible to submitter' : 'Internal'].join(' · '),
               }))}
             />
           </Section>
@@ -151,7 +151,7 @@ function EventRequestDetail({ request, onChanged }: { request: StaffEventRequest
 
           <Section title="Same date">
             {request.same_date.length === 0 ? (
-              <p className="text-sm text-ink-muted">No other requests are proposed for {formatDate(request.proposed_date)}.</p>
+              <p className="text-sm text-ink-muted">No other suggestions are proposed for {formatDate(request.proposed_date)}.</p>
             ) : (
               <>
                 <ul className="divide-y divide-line border-y border-line text-sm">
@@ -167,7 +167,7 @@ function EventRequestDetail({ request, onChanged }: { request: StaffEventRequest
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-ink-muted">For information only. Other requests on the same date never decide this one.</p>
+                <p className="mt-2 text-xs text-ink-muted">For information only. Other suggestions on the same date never decide this one.</p>
               </>
             )}
           </Section>
@@ -186,19 +186,19 @@ export function EventRequestDetailPage() {
     <div className="mx-auto max-w-6xl">
       <p className="mb-4 text-sm">
         <Link to="/staff/event-requests" className="font-medium">
-          Back to event requests
+          Back to event suggestions
         </Link>
       </p>
 
       {loading && !data && (
         <p className="flex items-center gap-2 text-sm text-ink-muted">
-          <Spinner size="sm" className="text-brand" /> Loading event request
+          <Spinner size="sm" className="text-brand" /> Loading event suggestion
         </p>
       )}
 
       {error && (
-        <Alert tone={error.status === 403 || error.status === 404 ? 'warning' : 'danger'} title="This event request could not be opened." className="max-w-2xl">
-          <p>{error.status === 403 ? 'You do not have access to event requests.' : error.message}</p>
+        <Alert tone={error.status === 403 || error.status === 404 ? 'warning' : 'danger'} title="This event suggestion could not be opened." className="max-w-2xl">
+          <p>{error.status === 403 ? 'You do not have access to event suggestions.' : error.message}</p>
           <div className="mt-3 flex gap-2">
             {error.status !== 403 && error.status !== 404 && (
               <Button variant="secondary" size="sm" onClick={reload}>

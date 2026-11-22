@@ -36,7 +36,7 @@ export function InternalNoteForm({ eventRequestId, onAdded }: { eventRequestId: 
 
   return (
     <form onSubmit={submit} noValidate className="space-y-3" aria-label="Add an internal note">
-      <Field label="Internal note" error={error} hint="Visible only to authorized staff. Never shown to the requester." showOptional={false}>
+      <Field label="Internal note" error={error} hint="Visible only to authorized staff. Never shown to the submitter." showOptional={false}>
         {(p) => <Textarea {...p} rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />}
       </Field>
       <Button type="submit" variant="secondary" size="sm" loading={saving}>

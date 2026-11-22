@@ -51,7 +51,7 @@ export const eventRequestDecisionLabels: Record<EventRequestDecision, string> = 
   rejected: 'Rejected',
   request_information: 'More information requested',
   request_revision: 'Revision requested',
-  resubmitted: 'Updated by the requester',
+  resubmitted: 'Updated by the submitter',
   internal_note: 'Internal note',
 }
 

@@ -8,7 +8,7 @@ import { TrackPanel } from './landing/TrackPanel'
 const concernSteps = [
   { title: 'Submit your concern', text: 'Describe the issue, select the barangay, give the specific location and your contact number. A photo is optional.' },
   { title: 'Receive a reference number', text: 'The system records your concern and issues a unique reference number for tracking.' },
-  { title: 'AI-assisted classification', text: 'The description is analyzed to suggest a category and the office best suited to handle it.' },
+  { title: 'AI-assisted classification', text: 'The description is analyzed to suggest a category. The responsible office comes from the municipality\'s routing rules, never from the AI.' },
   { title: 'Personnel review', text: 'Authorized personnel confirm or correct the suggestion before anything is assigned.' },
   { title: 'Assignment and action', text: 'The concern is assigned to the responsible personnel, who record progress and resolution.' },
   { title: 'Track the outcome', text: 'Follow each status change using your reference number until the concern is resolved.' },
@@ -16,8 +16,8 @@ const concernSteps = [
 
 const eventSteps = [
   { title: 'Submit event details', text: 'Provide the event title, type, purpose, proposed date, time, venue, and expected attendees.' },
-  { title: 'Receive a reference number', text: 'The request is recorded and a unique reference number is issued.' },
-  { title: 'Personnel review', text: 'Authorized LGU or barangay personnel review the request and any supporting documents.' },
+  { title: 'Receive a reference number', text: 'The suggestion is recorded and a unique reference number is issued.' },
+  { title: 'Personnel review', text: 'Authorized LGU or barangay personnel review the suggestion and any supporting documents.' },
   { title: 'Decision is recorded', text: 'Personnel approve, reject, or ask for more information or a revision, with remarks.' },
   { title: 'Track the decision', text: 'Check the current status and the recorded remarks using your reference number.' },
 ]
@@ -85,9 +85,9 @@ export function LandingPage() {
         <Container className="grid gap-10 py-14 lg:grid-cols-[1.35fr_1fr] lg:items-start lg:py-20">
           <div>
             <p className="text-eyebrow text-brand">Municipality of Bongabong, Oriental Mindoro</p>
-            <h1 className="text-display mt-3 max-w-xl">Report community concerns and request barangay event reviews in one place.</h1>
+            <h1 className="text-display mt-3 max-w-xl">Report community concerns and suggest barangay events in one place.</h1>
             <p className="mt-5 max-w-xl text-[17px] leading-7 text-ink-muted">
-              BarangayAssist gives residents a single channel to raise concerns and submit event requests, and gives authorized LGU and
+              BarangayAssist gives residents a single channel to raise concerns and submit event suggestions, and gives authorized LGU and
               barangay personnel an organized way to review, assign, and act on them.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
@@ -95,7 +95,7 @@ export function LandingPage() {
                 Submit a Concern
               </ButtonLink>
               <ButtonLink to="/event-requests/submit" size="lg" variant="secondary">
-                Submit an Event Request
+                Submit an Event Suggestion
               </ButtonLink>
             </div>
             <dl className="mt-12 grid max-w-xl grid-cols-1 gap-6 border-t border-line pt-6 sm:grid-cols-3">
@@ -147,8 +147,8 @@ export function LandingPage() {
           <ServiceBlock
             id="event-requests"
             eyebrow="Service 2"
-            title="Barangay Event Requests"
-            description="Inform the LGU or your barangay about a planned community event or activity and request its evaluation."
+            title="Barangay Event Suggestions"
+            description="Inform the LGU or your barangay about a planned community event or activity and submit it for evaluation."
             requirements={[
               'Organizer name and contact number',
               'Event title, type, and purpose',
@@ -156,9 +156,9 @@ export function LandingPage() {
               'Expected number of attendees',
               'Supporting documents, when required',
             ]}
-            note="Submitting a request online does not guarantee approval, venue availability, funding, equipment, or other resources."
-            primary={{ to: '/event-requests/submit', label: 'Submit an Event Request' }}
-            secondary={{ to: '/event-requests/track', label: 'Track an Event Request' }}
+            note="Submitting a suggestion online does not guarantee approval, venue availability, funding, equipment, or other resources."
+            primary={{ to: '/event-requests/submit', label: 'Submit an Event Suggestion' }}
+            secondary={{ to: '/event-requests/track', label: 'Track an Event Suggestion' }}
           />
         </Container>
       </div>
@@ -178,7 +178,7 @@ export function LandingPage() {
               <StepList steps={concernSteps} />
             </div>
             <div>
-              <h3 className="text-heading mb-4">Event request process</h3>
+              <h3 className="text-heading mb-4">Event suggestion process</h3>
               <StepList steps={eventSteps} />
             </div>
           </div>
@@ -205,7 +205,7 @@ export function LandingPage() {
               separate records, together with the name of the person who confirmed it.
             </p>
             <p>
-              Event requests follow their own review process and are never decided by AI. Each approval, rejection, or request for
+              Event suggestions follow their own review process and are never decided by AI. Each approval, rejection, or request for
               revision is recorded with the reviewer and their remarks.
             </p>
           </div>

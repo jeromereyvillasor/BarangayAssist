@@ -59,6 +59,10 @@ export QUEUE_CONNECTION=sync
 export LOG_CHANNEL=stderr
 export VIEW_COMPILED_PATH="$WORK/views"
 export SANCTUM_STATEFUL_DOMAINS="127.0.0.1:${PORT}"
+# No external AI: synthetic descriptions must never reach Anthropic, whatever .env says.
+export AI_PROVIDER=
+export AI_API_KEY=
+export AI_EXTERNAL_CALLS_ENABLED=false
 mkdir -p "$UPLOADS_ROOT" "$VIEW_COMPILED_PATH"
 touch "$DB_DATABASE"
 
@@ -66,6 +70,10 @@ case "$DB_DATABASE" in
   "$WORK"/*) ;;
   *) echo "Refusing to run: DB_DATABASE is not inside the temp directory." >&2; exit 2 ;;
 esac
+
+# Belt and braces: confirm the effective classifier is the "not configured" one before any submission.
+CLASSIFIER="$(php artisan tinker --execute='echo get_class(app(App\Services\Ai\Contracts\ConcernClassifier::class));' 2>/dev/null | tr -d '\r\n')"
+[ "$CLASSIFIER" = 'App\Services\Ai\UnconfiguredClassifier' ] || { echo "Refusing to run: an AI classifier is active ($CLASSIFIER)." >&2; exit 2; }
 
 snapshot > "$WORK/storage-before.txt"
 

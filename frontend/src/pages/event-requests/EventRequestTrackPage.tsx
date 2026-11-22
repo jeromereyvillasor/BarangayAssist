@@ -19,7 +19,7 @@ import { formatDate, formatDateTime } from '../../utils/format'
 import { eventRequestDecisionLabels, eventRequestStatusLabels, eventRequestStatusTones } from '../../utils/labels'
 
 const trackSchema = z.object({
-  reference_no: z.string().trim().min(1, 'Enter the reference number of your event request.'),
+  reference_no: z.string().trim().min(1, 'Enter the reference number of your event suggestion.'),
   contact_number: z.string().trim().min(1, 'Enter the mobile number you used when submitting.'),
 })
 
@@ -27,11 +27,11 @@ type TrackValues = z.infer<typeof trackSchema>
 
 /** Plain-language meaning of each status for the requester. */
 const statusExplanation: Record<PublicEventRequest['status'], string> = {
-  submitted: 'Your request has been received and is waiting for review.',
-  for_review: 'Authorized personnel are reviewing your request.',
+  submitted: 'Your suggestion has been received and is waiting for review.',
+  for_review: 'Authorized personnel are reviewing your suggestion.',
   for_revision: 'Personnel need more information or changes from you before they can decide.',
-  approved: 'Your request has been approved. Read the remarks below for any conditions.',
-  rejected: 'Your request was not approved. The reason is shown below.',
+  approved: 'Your suggestion has been approved. Read the remarks below for any conditions.',
+  rejected: 'Your suggestion was not approved. The reason is shown below.',
 }
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
@@ -70,7 +70,7 @@ function Result({ request, contactNumber, onUpdated }: { request: PublicEventReq
 
       {request.can_resubmit && updating && (
         <div className="mt-6 border border-line bg-surface p-5 sm:p-6">
-          <h3 className="text-heading">Update your request</h3>
+          <h3 className="text-heading">Update your suggestion</h3>
           <div className="mt-4">
             <ResubmitForm request={request} contactNumber={contactNumber} onUpdated={onUpdated} />
           </div>
@@ -82,7 +82,7 @@ function Result({ request, contactNumber, onUpdated }: { request: PublicEventReq
 
       <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div>
-          <h3 className="text-heading">Request details</h3>
+          <h3 className="text-heading">Suggestion details</h3>
           <dl className="mt-3 border-t border-line">
             <Detail label="Title">{request.event_title}</Detail>
             <Detail label="Type">{request.event_type}</Detail>
@@ -157,7 +157,7 @@ export function EventRequestTrackPage() {
     } catch (error) {
       const apiError = toApiError(error)
       setFormError({
-        title: apiError.status === 404 ? 'No matching event request' : apiError.status === 429 ? 'Please wait before trying again' : 'Tracking is unavailable',
+        title: apiError.status === 404 ? 'No matching event suggestion' : apiError.status === 429 ? 'Please wait before trying again' : 'Tracking is unavailable',
         message: apiError.message,
       })
     }
@@ -172,12 +172,12 @@ export function EventRequestTrackPage() {
   return (
     <Container className="py-12">
       <PageHeader
-        eyebrow="Barangay Event Requests"
-        title="Track an Event Request"
+        eyebrow="Barangay Event Suggestions"
+        title="Track an Event Suggestion"
         description="Enter the reference number you received and the mobile number you used when submitting."
       />
 
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-8 max-w-5xl border border-line bg-surface p-5 sm:p-6" aria-label="Track an event request">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-8 max-w-5xl border border-line bg-surface p-5 sm:p-6" aria-label="Track an event suggestion">
         <div className="grid gap-5 sm:grid-cols-[1fr_1fr_auto] sm:items-start">
           <Field label="Reference number" required error={errors.reference_no?.message} hint="Example: BA-E-2026-7K4MQ9XD">
             {(p) => <Input {...p} {...register('reference_no')} autoComplete="off" className="font-mono uppercase placeholder:font-sans placeholder:normal-case" />}
@@ -195,14 +195,14 @@ export function EventRequestTrackPage() {
       </form>
 
       {formError && (
-        <Alert tone={formError.title === 'No matching event request' ? 'warning' : 'danger'} title={formError.title} className="mt-6 max-w-5xl">
+        <Alert tone={formError.title === 'No matching event suggestion' ? 'warning' : 'danger'} title={formError.title} className="mt-6 max-w-5xl">
           {formError.message}
         </Alert>
       )}
 
       {updated && (
         <Alert tone="success" title="Your update was sent" className="mt-6 max-w-5xl">
-          The request is back with authorized personnel for review.
+          The suggestion is back with authorized personnel for review.
         </Alert>
       )}
 
@@ -212,7 +212,7 @@ export function EventRequestTrackPage() {
         <p className="mt-8 text-sm">
           Have not submitted yet?{' '}
           <Link to="/event-requests/submit" className="font-medium">
-            Submit an event request
+            Submit an event suggestion
           </Link>
         </p>
       )}

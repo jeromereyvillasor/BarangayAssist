@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Concern;
 use App\Services\Concerns\ConcernClassificationService;
 use App\Services\Concerns\ConcernStatusService;
+use App\Services\RoutingDecision;
 use App\Support\ApiVersion;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -64,6 +65,9 @@ class StaffConcernDetailResource extends JsonResource
             'classified_at' => $this->classified_at?->toAtomString(),
             'classified_by' => $this->classifiedBy?->full_name,
             'classification_remarks' => $this->classification_remarks,
+            // Automatic routing (Phase 8): the office set from the confirmed category, or
+            // the latest internal ROUTING_* problem. Staff only; never on public tracking.
+            'routing' => $this->routing(),
             // The original AI suggestion, kept separate from the decision above.
             'ai_recommendation' => $this->latestAiClassification === null ? null : new AiRecommendationResource($this->latestAiClassification),
             'assignment' => $assignment === null ? null : [
@@ -102,6 +106,39 @@ class StaffConcernDetailResource extends JsonResource
                 'updated_by' => $entry->updatedBy?->full_name,
                 'updated_at' => $entry->updated_at?->toAtomString(),
             ])->values(),
+        ];
+    }
+
+    /**
+     * Null until a person confirms the category. Then either the routed office,
+     * or the routing problem recorded by ConcernReviewService (code and message).
+     *
+     * @return array{status: string, office: ?string, problem: ?string, message: ?string}|null status: routed, missing, ambiguous, or not_routed
+     */
+    private function routing(): ?array
+    {
+        if ($this->classified_at === null) {
+            return null;
+        }
+        if ($this->office_id !== null) {
+            return ['status' => 'routed', 'office' => $this->office?->office_name, 'problem' => null, 'message' => null];
+        }
+
+        $entry = $this->statusHistory
+            ->filter(fn ($h) => ! $h->is_public && preg_match('/^ROUTING_(MISSING|AMBIGUOUS): /', (string) $h->remarks) === 1)
+            ->sortByDesc('history_id')
+            ->first();
+        if ($entry === null) {
+            // Confirmed before automatic routing existed: confirming again routes it.
+            return ['status' => 'not_routed', 'office' => null, 'problem' => null, 'message' => 'This category was confirmed before automatic routing. Confirm it again to route the concern.'];
+        }
+        [$code, $message] = explode(': ', $entry->remarks, 2);
+
+        return [
+            'status' => $code === RoutingDecision::AMBIGUOUS ? 'ambiguous' : 'missing',
+            'office' => null,
+            'problem' => $code,
+            'message' => $message,
         ];
     }
 }

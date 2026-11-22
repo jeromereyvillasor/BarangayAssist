@@ -9,7 +9,7 @@ type TrackType = 'concern' | 'event'
 
 const options: Array<{ value: TrackType; label: string; path: string; hint: string }> = [
   { value: 'concern', label: 'Citizen Concern', path: '/concerns/track', hint: 'Example: BA-C-2026-7K4MQ9XD' },
-  { value: 'event', label: 'Event Request', path: '/event-requests/track', hint: 'Example: BA-E-2026-7K4MQ9XD' },
+  { value: 'event', label: 'Event Suggestion', path: '/event-requests/track', hint: 'Example: BA-E-2026-7K4MQ9XD' },
 ]
 
 /** Quick entry point to the tracking pages; verification happens on the tracking page itself. */

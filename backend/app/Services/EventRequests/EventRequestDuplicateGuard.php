@@ -23,9 +23,9 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 class EventRequestDuplicateGuard
 {
-    public const MESSAGE = 'An open event request with this title and date already exists for this mobile number. Track it with the reference number you received.';
+    public const MESSAGE = 'An open event suggestion with this title and date already exists for this mobile number. Track it with the reference number you received.';
 
-    public const BUSY_MESSAGE = 'An identical event request is being submitted right now. Wait a moment, then try again or track the request with its reference number.';
+    public const BUSY_MESSAGE = 'An identical event suggestion is being submitted right now. Wait a moment, then try again or track the suggestion with its reference number.';
 
     /**
      * @param  string  $contactNumber  normalized mobile number

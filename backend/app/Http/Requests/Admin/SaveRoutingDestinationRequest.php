@@ -2,18 +2,28 @@
 
 namespace App\Http\Requests\Admin;
 
-use App\Models\Barangay;
 use App\Models\ConcernCategory;
 use App\Models\Office;
 use App\Models\Personnel;
 use App\Models\RoutingDestination;
+use App\Services\RoutingConfigurationService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
 /**
  * Creates (POST) or updates (PATCH) a routing destination: concern category
- * -> office, for one barangay or for every barangay (empty barangay), with
- * optional default personnel from that office.
+ * -> municipal office, for every barangay, with optional default personnel from
+ * that office.
+ *
+ * Automatic routing (Phase 8):
+ * - RT-3: new rules and changed rules are municipality-wide; a barangay scope is refused.
+ * - D2: only municipal offices can be destinations; barangay offices are refused.
+ * - RT-6: at most one ACTIVE municipality-wide rule per category. The controller
+ *   repeats this check under a lock on the category row, so two administrators
+ *   saving at the same moment cannot both succeed.
+ * - RT-5: a legacy barangay-specific rule can only be deactivated or have its
+ *   notes edited. It cannot be reactivated, moved to another scope, category,
+ *   office, or default personnel, and it is never used for routing.
  */
 class SaveRoutingDestinationRequest extends FormRequest
 {
@@ -51,6 +61,35 @@ class SaveRoutingDestinationRequest extends FormRequest
         ];
     }
 
+    public const BARANGAY_SCOPE_REFUSED = 'Routing rules apply to every barangay. Barangay-specific rules are no longer accepted; leave the barangay empty.';
+
+    public const MUNICIPAL_OFFICE_ONLY = 'Only municipal offices can receive routed concerns. Choose a municipal office; barangay offices are not routing destinations.';
+
+    public const LEGACY_RULE_LOCKED = 'This is a legacy barangay-specific rule. It is not used for routing, and it can only be deactivated or have its notes edited.';
+
+    public const LEGACY_RULE_NOT_REACTIVATED = 'A legacy barangay-specific rule cannot be reactivated. Create a municipality-wide rule instead.';
+
+    /** The status after this request (new rules start active). */
+    public function resultingStatus(): string
+    {
+        return (string) ($this->input('status') ?? $this->rule()?->status ?? 'active');
+    }
+
+    /** Whether this request leaves an active municipality-wide rule whose category must be unique (RT-6). */
+    public function needsSingleRuleCheck(): bool
+    {
+        $rule = $this->rule();
+
+        return $this->resultingStatus() === 'active'
+            && ($rule === null || $rule->barangay_id === null)
+            && ($rule === null || $rule->status !== 'active' || $this->changed('category_id'));
+    }
+
+    public function resultingCategoryId(): int
+    {
+        return (int) $this->resolved('category_id');
+    }
+
     protected function prepareForValidation(): void
     {
         if (is_string($this->input('notes'))) {
@@ -78,11 +117,31 @@ class SaveRoutingDestinationRequest extends FormRequest
                 return;
             }
 
+            // RT-5: legacy barangay-specific rules are only ever deactivated or annotated.
+            $rule = $this->rule();
+            if ($rule !== null && $rule->barangay_id !== null) {
+                foreach (['category_id', 'office_id', 'barangay_id', 'personnel_id'] as $field) {
+                    if ($this->changed($field)) {
+                        $validator->errors()->add($field, self::LEGACY_RULE_LOCKED);
+                    }
+                }
+                if ($this->resultingStatus() === 'active' && $rule->status !== 'active') {
+                    $validator->errors()->add('status', self::LEGACY_RULE_NOT_REACTIVATED);
+                }
+
+                return;
+            }
+
             $categoryId = $this->resolved('category_id');
             $officeId = $this->resolved('office_id');
             $barangayId = $this->resolved('barangay_id');
             $personnelId = $this->resolved('personnel_id');
             $office = Office::find($officeId);
+
+            // RT-3: every new or changed rule is municipality-wide.
+            if ($barangayId !== null) {
+                $validator->errors()->add('barangay_id', self::BARANGAY_SCOPE_REFUSED);
+            }
 
             // New or changed links must point to active records.
             if ($this->changed('category_id') && ConcernCategory::whereKey($categoryId)->value('status') !== 'active') {
@@ -91,13 +150,18 @@ class SaveRoutingDestinationRequest extends FormRequest
             if ($this->changed('office_id') && $office?->status !== 'active') {
                 $validator->errors()->add('office_id', 'The selected office is inactive.');
             }
-            if ($barangayId !== null && $this->changed('barangay_id') && Barangay::whereKey($barangayId)->value('status') !== 'active') {
-                $validator->errors()->add('barangay_id', 'The selected barangay is inactive.');
+
+            // D2: only municipal offices are destinations (also when an old rule is reactivated).
+            if ($office?->barangay_id !== null && ($this->changed('office_id') || $this->resultingStatus() === 'active')) {
+                $validator->errors()->add('office_id', self::MUNICIPAL_OFFICE_ONLY);
             }
 
-            // A barangay office only receives concerns from its own barangay.
-            if ($office?->barangay_id !== null && (int) $barangayId !== (int) $office->barangay_id) {
-                $validator->errors()->add('barangay_id', 'A barangay office can only receive concerns from its own barangay. Select that barangay, or choose a municipal office.');
+            // RT-6: one active municipality-wide rule per category.
+            if ($this->needsSingleRuleCheck()) {
+                $existing = RoutingConfigurationService::activeMunicipalRuleFor((int) $categoryId, $rule?->routing_id);
+                if ($existing !== null) {
+                    $validator->errors()->add('category_id', RoutingConfigurationService::singleRuleMessage($existing));
+                }
             }
 
             // Default personnel must work in the selected office and be usable.
@@ -110,18 +174,16 @@ class SaveRoutingDestinationRequest extends FormRequest
                 }
             }
 
-            // One rule per category, office, and barangay scope. MySQL's unique index does
+            // One rule per category and office (active or not). MySQL's unique index does
             // not cover the "every barangay" case (NULL), so it is enforced here.
-            $duplicate = RoutingDestination::query()
+            $duplicate = $barangayId === null && RoutingDestination::query()
                 ->where('category_id', $categoryId)
                 ->where('office_id', $officeId)
-                ->when($barangayId === null, fn ($q) => $q->whereNull('barangay_id'), fn ($q) => $q->where('barangay_id', $barangayId))
-                ->when($this->rule(), fn ($q) => $q->whereKeyNot($this->rule()->routing_id))
+                ->whereNull('barangay_id')
+                ->when($rule, fn ($q) => $q->whereKeyNot($rule->routing_id))
                 ->exists();
             if ($duplicate) {
-                $validator->errors()->add('office_id', $barangayId === null
-                    ? 'This category is already routed to this office for every barangay.'
-                    : 'This category is already routed to this office for the selected barangay.');
+                $validator->errors()->add('office_id', 'This category already has a rule for this office. Edit or reactivate that rule instead.');
             }
         }];
     }

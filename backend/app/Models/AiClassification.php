@@ -36,6 +36,7 @@ class AiClassification extends Model
         'http_5xx' => 'service_unavailable',
         'http_4xx' => 'service_unavailable',
         'unexpected_error' => 'service_unavailable',
+        'refused' => 'service_unavailable',
         'invalid_json' => 'invalid_response',
         'schema_invalid' => 'invalid_response',
         'category_not_allowed' => 'invalid_response',

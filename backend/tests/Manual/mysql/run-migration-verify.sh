@@ -14,7 +14,7 @@ SCRIPT="$HERE/verify-event-history-migration.php"
 cd "$HERE/../../.." || exit 2
 
 [ -f bootstrap/cache/config.php ] && { echo "Refusing: a cached Laravel config would ignore the environment overrides." >&2; exit 2; }
-export DB_DATABASE=barangayassist_p7_verify CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync LOG_CHANNEL=stderr
+export DB_DATABASE=barangayassist_p7_verify CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync LOG_CHANNEL=stderr AI_PROVIDER= AI_API_KEY= AI_EXTERNAL_CALLS_ENABLED=false
 
 php "$SCRIPT" create || exit $?
 trap 'php "$SCRIPT" drop' EXIT

@@ -91,13 +91,13 @@ async function track(reference) {
   await go(`/event-requests/track?ref=${encodeURIComponent(reference)}`)
   await waitFor(control('Mobile number used'), 'track form')
   await setValue('Mobile number used', PHONE)
-  await submitForm('Track an event request')
+  await submitForm('Track an event suggestion')
   await waitFor(`document.querySelector('#result-heading')`, 'tracking result')
 }
 async function decide(actionLabel, remarks, confirmLabel = actionLabel) {
   await evaluate(`[...document.querySelectorAll('fieldset label')].find(l => l.textContent.startsWith(${JSON.stringify(actionLabel)})).querySelector('input').click()`)
   if (remarks !== null) {
-    const label = await evaluate(`[...document.querySelectorAll('label')].map(l => l.textContent.trim()).find(t => /^(Reason for rejection|What the requester|Conditions or remarks|Remarks)/.test(t))`)
+    const label = await evaluate(`[...document.querySelectorAll('label')].map(l => l.textContent.trim()).find(t => /^(Reason for rejection|What the submitter|Conditions or remarks|Remarks)/.test(t))`)
     await setValue(label.replace(/\*$/, '').replace(/\(optional\)$/, '').trim(), remarks)
   }
   await clickButton('Record decision')
@@ -119,13 +119,13 @@ try {
   await go('/event-requests/submit')
   await waitFor(`${control('Type of event or activity')} && ${control('Type of event or activity')}.options.length > 2`, 'event types')
   await waitFor(`${control('Barangay')}.options.length > 2`, 'barangays')
-  check('submit page replaces the "module pending" placeholder', !(await evaluate(has('not yet available'))) && (await evaluate(has('Submit a Barangay Event Request'))))
+  check('submit page replaces the "module pending" placeholder', !(await evaluate(has('not yet available'))) && (await evaluate(has('Submit a Barangay Event Suggestion'))))
 
   await setValue('Type of event or activity', 'Other')
   await waitFor(control('Describe the type'), '"Other" description field')
   check('choosing "Other" asks for a description', true)
 
-  await submitForm('Event request form')
+  await submitForm('Event suggestion form')
   await waitFor(has('Enter the name of the organizer'), 'client-side validation')
   check('empty form shows field errors without sending', await evaluate(has('Choose the proposed event date')))
 
@@ -141,7 +141,7 @@ try {
   await setValue('End time', '07:00')
   await setValue('Proposed venue or location', 'Barangay covered court')
   await setValue('Expected participants', '120')
-  await submitForm('Event request form')
+  await submitForm('Event suggestion form')
   await waitFor(has('The end time must be later than the start time.'), 'end time error')
   check('end time before start time is caught on the form', true)
   await setValue('End time', '17:00')
@@ -151,8 +151,8 @@ try {
   check('two supporting documents can be chosen and are listed', await evaluate(has('venue-photo.png')))
   await shot('p7-submit-form')
 
-  await submitForm('Event request form')
-  await waitFor(has('Your event request has been received'), 'receipt')
+  await submitForm('Event suggestion form')
+  await waitFor(has('Your event suggestion has been received'), 'receipt')
   const reference = (await text()).match(/BA-E-\d{4}-[23456789A-HJ-NP-Z]{8}/)?.[0]
   check('receipt shows a BA-E reference number', Boolean(reference), reference)
   await shot('p7-receipt')
@@ -165,9 +165,9 @@ try {
 
   // ------------------------------------------------------------ reviewer
   await signIn('reviewer@ui.test', process.env.UI_REVIEWER_PW, '/staff')
-  await waitFor(has('event requests awaiting a decision'), 'dashboard event link')
-  check('dashboard links to event requests awaiting a decision', await evaluate(has('Review 2 event requests awaiting a decision')))
-  check('reviewer navigation includes Event Requests', await evaluate(`[...document.querySelectorAll('aside a')].some(a => a.textContent.trim() === 'Event Requests')`))
+  await waitFor(has('event suggestions awaiting a decision'), 'dashboard event link')
+  check('dashboard links to event suggestions awaiting a decision', await evaluate(has('Review 2 event suggestions awaiting a decision')))
+  check('reviewer navigation includes Event Suggestions', await evaluate(`[...document.querySelectorAll('aside a')].some(a => a.textContent.trim() === 'Event Suggestions')`))
 
   await go('/staff/event-requests')
   await waitFor(has('UI Youth Basketball League'), 'list row')
@@ -201,10 +201,10 @@ try {
   // Remarks required
   await evaluate(`[...document.querySelectorAll('fieldset label')].find(l => l.textContent.startsWith('Request revision')).querySelector('input').click()`)
   await clickButton('Record decision')
-  await waitFor(has('Explain what the requester needs to provide or change.'), 'remarks required')
+  await waitFor(has('Explain what the submitter needs to provide or change.'), 'remarks required')
   check('a revision request without remarks is blocked before the dialog', !(await evaluate(`Boolean(${dialogOpen})`)))
   await decide('Request revision', 'Please attach the endorsement letter signed by the Purok leader.')
-  await waitFor(has('Waiting for the requester'), 'for revision state')
+  await waitFor(has('Waiting for the submitter'), 'for revision state')
   const revisionActions = await evaluate(`[...document.querySelectorAll('fieldset label')].map(l => l.querySelector('span span')?.textContent)`)
   check('after a revision request only Reject remains', JSON.stringify(revisionActions) === JSON.stringify(['Reject']), JSON.stringify(revisionActions))
   await shot('p7-staff-detail-revision')
@@ -217,17 +217,17 @@ try {
   const publicView = await text()
   check('internal note and reviewer name stay hidden from the requester', !publicView.includes('covered court is free') && !publicView.includes('UI Event Reviewer'))
   await clickButton('Update your request')
-  await waitFor(`document.querySelector('form[aria-label="Update your event request"]')`, 'update form')
+  await waitFor(`document.querySelector('form[aria-label="Update your event suggestion"]')`, 'update form')
   check('update form is prefilled with the current details', (await valueOf('Event or activity title')) === 'UI Youth Basketball League' && (await valueOf('Expected participants')) === '120')
   const shownType = await evaluate(`(() => { const s = ${control('Type of event or activity')}; return s ? s.options[s.selectedIndex].textContent : null })()`)
   check('update form shows the stored event type in the select', shownType === 'Sports or recreational activity', String(shownType))
   await setValue('Your response to the reviewer', 'The signed endorsement letter is attached, and we expect more players.')
   await setValue('Expected participants', '150')
   await shot('p7-track-update')
-  await submitForm('Update your event request')
+  await submitForm('Update your event suggestion')
   await waitFor(has('Your update was sent'), 'update sent')
   const afterUpdate = await text()
-  check('after the update the request is For Review with the change recorded', afterUpdate.includes('For Review') && afterUpdate.includes('Updated by the requester') && afterUpdate.includes('Expected attendees: 120 → 150'))
+  check('after the update the request is For Review with the change recorded', afterUpdate.includes('For Review') && afterUpdate.includes('Updated by the submitter') && afterUpdate.includes('Expected attendees: 120 → 150'))
 
   // ------------------------------------------------------------ approval
   await signIn('reviewer@ui.test', process.env.UI_REVIEWER_PW, '/staff/event-requests')
@@ -246,7 +246,7 @@ try {
   await waitFor(has('Record decision'), 'fixture decision panel')
   await evaluate(`[...document.querySelectorAll('fieldset label')].find(l => l.textContent.startsWith('Reject')).querySelector('input').click()`)
   await clickButton('Record decision')
-  await waitFor(has('Give the reason for rejecting the request.'), 'reject reason required')
+  await waitFor(has('Give the reason for rejecting the suggestion.'), 'reject reason required')
   await decide('Reject', 'The barangay hall is reserved for the municipal census that afternoon.')
   await waitFor(has('A final decision (Rejected) has been recorded'), 'rejected state')
   check('a rejection needs a reason and is final', true)
@@ -261,7 +261,7 @@ try {
   await go(`/event-requests/track?ref=${encodeURIComponent(fixtureRef)}`)
   await waitFor(control('Mobile number used'), 'track form')
   await setValue('Mobile number used', '0918 123 4567')
-  await submitForm('Track an event request')
+  await submitForm('Track an event suggestion')
   await waitFor(`document.querySelector('#result-heading')`, 'fixture result')
   const rejected = await text()
   check('the requester sees Rejected with the reason and no reviewer name', rejected.includes('Rejected') && rejected.includes('reserved for the municipal census') && !rejected.includes('UI Event Reviewer'))
@@ -273,12 +273,12 @@ try {
   // ------------------------------------------------------------ assigned personnel
   await signIn('worker@ui.test', process.env.UI_WORKER_PW, '/staff')
   await waitFor(has('Concerns assigned to you'), 'assigned dashboard loaded')
-  check('Assigned Personnel navigation has no Event Requests', !(await evaluate(`[...document.querySelectorAll('aside a')].some(a => a.textContent.trim() === 'Event Requests')`)))
-  check('Assigned Personnel dashboard has no event request section', !(await evaluate(`[...document.querySelectorAll('main h2')].some(h => h.textContent.trim() === 'Barangay event requests')`)))
+  check('Assigned Personnel navigation has no Event Suggestions', !(await evaluate(`[...document.querySelectorAll('aside a')].some(a => a.textContent.trim() === 'Event Suggestions')`)))
+  check('Assigned Personnel dashboard has no event suggestion section', !(await evaluate(`[...document.querySelectorAll('main h2')].some(h => h.textContent.trim() === 'Barangay event suggestions')`)))
   await go('/staff/event-requests')
   await waitFor(has('You do not have access to this page'), 'restricted panel')
   check('Assigned Personnel see the access-restricted panel', true)
-  check('the event request page code is not requested for Assigned Personnel', !(await evaluate('performance.getEntriesByType("resource").some(e => e.name.includes("EventRequestListPage"))')))
+  check('the event suggestion page code is not requested for Assigned Personnel', !(await evaluate('performance.getEntriesByType("resource").some(e => e.name.includes("EventRequestListPage"))')))
   await signOut()
 
   // ------------------------------------------------------------ mobile 390px

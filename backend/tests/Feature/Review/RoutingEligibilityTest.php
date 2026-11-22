@@ -2,18 +2,18 @@
 
 namespace Tests\Feature\Review;
 
-use App\Models\Barangay;
 use App\Models\ConcernCategory;
 use App\Models\Office;
 use App\Models\Role;
 use App\Models\RoutingDestination;
 use App\Services\RoutingConfigurationService;
+use App\Services\RoutingDecision;
 use Tests\Feature\Admin\AdminTestCase;
 
 /**
- * Phase 6 additions to RoutingConfigurationService: destination checks and
- * assignment eligibility (active personnel, office, and account, an
- * assignable role, and membership of the destination office).
+ * RoutingConfigurationService: assignment eligibility (active personnel, office,
+ * and account, an assignable role, and membership of the destination office;
+ * Phase 6) and the municipal routing resolver (Phase 8).
  */
 class RoutingEligibilityTest extends AdminTestCase
 {
@@ -80,43 +80,81 @@ class RoutingEligibilityTest extends AdminTestCase
         $this->assertStringContainsString('Only personnel with an Authorized Personnel or Assigned Personnel account', RoutingConfigurationService::assignmentProblem($admin->fresh(), $office->office_id));
     }
 
-    public function test_usable_destination_respects_scope_and_status(): void
+    // --- The municipal routing resolver (Phase 8) ------------------------------------------
+
+    public function test_the_resolver_routes_a_category_with_exactly_one_usable_municipal_rule(): void
+    {
+        $office = $this->office();
+        $rule = $this->rule($this->infrastructure, $office);
+
+        $decision = $this->routing->municipalDestination($this->infrastructure);
+
+        $this->assertTrue($decision->routed());
+        $this->assertNull($decision->problem);
+        $this->assertSame([$rule->routing_id, $office->office_id], [$decision->rule->routing_id, $decision->officeId()]);
+        $this->assertNull($decision->problemMessage('Infrastructure'));
+    }
+
+    public function test_the_resolver_reports_missing_routing_for_every_unusable_case(): void
     {
         $municipal = $this->office();
         $barangayOffice = $this->office('Test Barangay Office', ['barangay_id' => $this->poblacion]);
+        $cases = [
+            'no rule at all' => fn () => null,
+            'only an inactive rule' => fn () => $this->rule($this->infrastructure, $municipal, null, null, ['status' => 'inactive']),
+            'only a legacy barangay-specific rule' => fn () => $this->rule($this->infrastructure, $municipal, $this->poblacion),
+            'a municipality-wide rule to a barangay office' => fn () => $this->rule($this->infrastructure, $barangayOffice),
+            'a rule for another category' => fn () => $this->rule($this->categoryId('Sanitation'), $municipal),
+        ];
+
+        foreach ($cases as $label => $arrange) {
+            RoutingDestination::query()->delete();
+            $arrange();
+            $decision = $this->routing->municipalDestination($this->infrastructure);
+            $this->assertSame(RoutingDecision::MISSING, $decision->problem, $label);
+            $this->assertNull($decision->officeId(), $label);
+        }
+
+        RoutingDestination::query()->delete();
         $this->rule($this->infrastructure, $municipal);
-        $scoped = $this->rule($this->infrastructure, $barangayOffice, $this->poblacion);
-
-        $this->assertTrue($this->routing->isUsableDestination($this->infrastructure, $this->labasan, $municipal->office_id));
-        $this->assertTrue($this->routing->isUsableDestination($this->infrastructure, null, $municipal->office_id));
-        $this->assertTrue($this->routing->isUsableDestination($this->infrastructure, $this->poblacion, $barangayOffice->office_id));
-        $this->assertFalse($this->routing->isUsableDestination($this->infrastructure, $this->labasan, $barangayOffice->office_id), 'other barangay');
-        $this->assertFalse($this->routing->isUsableDestination($this->categoryId('Sanitation'), $this->poblacion, $municipal->office_id), 'other category');
-
-        $scoped->update(['status' => 'inactive']);
-        $this->assertFalse($this->routing->isUsableDestination($this->infrastructure, $this->poblacion, $barangayOffice->office_id), 'inactive rule');
-        $scoped->update(['status' => 'active']);
-
-        Barangay::whereKey($this->poblacion)->update(['status' => 'inactive']);
-        $this->assertFalse($this->routing->isUsableDestination($this->infrastructure, $this->poblacion, $barangayOffice->office_id), 'inactive barangay');
-        $this->assertTrue($this->routing->isUsableDestination($this->infrastructure, $this->poblacion, $municipal->office_id), 'municipality-wide still applies');
-        Barangay::whereKey($this->poblacion)->update(['status' => 'active']);
-
         $municipal->update(['status' => 'inactive']);
-        $this->assertFalse($this->routing->isUsableDestination($this->infrastructure, $this->labasan, $municipal->office_id), 'inactive office');
+        $this->assertSame(RoutingDecision::MISSING, $this->routing->municipalDestination($this->infrastructure)->problem, 'inactive office');
 
+        $municipal->update(['status' => 'active']);
         ConcernCategory::whereKey($this->infrastructure)->update(['status' => 'inactive']);
-        $this->assertFalse($this->routing->isUsableDestination($this->infrastructure, $this->poblacion, $barangayOffice->office_id), 'inactive category');
+        $this->assertSame(RoutingDecision::MISSING, $this->routing->municipalDestination($this->infrastructure)->problem, 'inactive category');
+
+        $this->assertStringContainsString('No active municipality-wide routing rule sends Infrastructure concerns', $this->routing->municipalDestination($this->infrastructure)->problemMessage('Infrastructure'));
     }
 
-    public function test_destinations_list_barangay_specific_rules_first(): void
+    public function test_the_resolver_never_chooses_between_two_usable_rules(): void
     {
-        $this->rule($this->infrastructure, $this->office('Alpha Municipal Office'));
-        $this->rule($this->infrastructure, $this->office('Zulu Barangay Office', ['barangay_id' => $this->poblacion]), $this->poblacion);
+        $first = $this->rule($this->infrastructure, $this->office('Alpha Municipal Office'));
+        $this->rule($this->infrastructure, $this->office('Zulu Municipal Office'));
 
-        $names = $this->routing->destinationsFor($this->infrastructure, $this->poblacion)->map(fn (RoutingDestination $r) => $r->office->office_name)->all();
+        $decision = $this->routing->municipalDestination($this->infrastructure);
 
-        $this->assertSame(['Zulu Barangay Office', 'Alpha Municipal Office'], $names);
+        $this->assertSame(RoutingDecision::AMBIGUOUS, $decision->problem);
+        $this->assertNull($decision->rule);
+        $this->assertSame(['Alpha Municipal Office', 'Zulu Municipal Office'], $decision->candidates->map(fn (RoutingDestination $r) => $r->office->office_name)->all());
+        $this->assertStringContainsString('(Alpha Municipal Office, Zulu Municipal Office)', $decision->problemMessage('Infrastructure'));
+
+        // Once only one rule is usable, the category is routed again.
+        $first->update(['status' => 'inactive']);
+        $this->assertSame('Zulu Municipal Office', $this->routing->municipalDestination($this->infrastructure)->rule->office->office_name);
+    }
+
+    public function test_legacy_barangay_rules_never_route_even_for_their_own_barangay(): void
+    {
+        $municipal = $this->office('Test Municipal Office');
+        $this->rule($this->infrastructure, $municipal);
+        $this->rule($this->infrastructure, $this->office('Test Barangay Office', ['barangay_id' => $this->poblacion]), $this->poblacion);
+        $this->rule($this->infrastructure, $this->office('Test Second Municipal Office'), $this->labasan);
+
+        $decision = $this->routing->municipalDestination($this->infrastructure);
+
+        $this->assertSame($municipal->office_id, $decision->officeId(), 'Legacy rules are neither used nor counted as ambiguity.');
+        $this->assertCount(1, $decision->candidates);
     }
 
     public function test_default_personnel_is_offered_only_when_assignable(): void
@@ -146,12 +184,13 @@ class RoutingEligibilityTest extends AdminTestCase
             ->assertJsonPath('data.0.usable', true);
     }
 
-    public function test_office_of_unrelated_rule_cannot_be_used(): void
+    public function test_an_office_without_the_rule_is_not_the_route(): void
     {
         $office = $this->office();
         $unrelated = Office::create(['office_name' => 'Test Unrouted Office']);
         $this->rule($this->infrastructure, $office);
 
-        $this->assertFalse($this->routing->isUsableDestination($this->infrastructure, $this->poblacion, $unrelated->office_id));
+        $this->assertNotSame($unrelated->office_id, $this->routing->municipalDestination($this->infrastructure)->officeId());
+        $this->assertSame($office->office_id, $this->routing->municipalDestination($this->infrastructure)->officeId());
     }
 }

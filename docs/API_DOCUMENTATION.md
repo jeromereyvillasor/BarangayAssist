@@ -4,6 +4,8 @@
 
 **Frontend access:** in development the React app calls `http://localhost:5173/api/v1/...`, and Vite proxies those calls to the backend. Routes are defined in `backend/routes/api.php`. Run `php artisan route:list --path=api` to list them.
 
+> **Terminology:** the feature is called **Event Suggestions** in everything users see. The code, API paths (`/api/v1/event-requests`, `/api/v1/staff/event-requests`), JSON fields, tables, and the `BA-E-` reference prefix keep the original `event_request` names for compatibility (REQUIREMENTS_SPECIFICATION.md 9.1). "Event request" in this document means an event suggestion.
+
 ## Versioning
 
 **`/api/v1` is the official prefix.** Every endpoint below is documented under it, and the React app uses it (`baseURL` in `frontend/src/services/api/client.ts`).
@@ -296,7 +298,7 @@ Rate limits:
 }
 ```
 
-`category` and `assigned_office` stay `null` until authorized personnel confirm them. `timeline` contains only history entries marked `is_public`.
+`category` stays `null` until authorized personnel confirm it. `assigned_office` stays `null` until the concern is **assigned** (status `assigned`, `in_progress`, or `resolved`), even though staff see the routed office as soon as the category is confirmed. Internal routing entries are never included. `timeline` contains only history entries marked `is_public`.
 
 **No match (`404`).** An unknown reference, a wrong mobile number, and a malformed reference all return the **same** body:
 
@@ -351,7 +353,7 @@ Body: `{ "reference_no", "contact_number" }`. The reference is matched regardles
 - 10 per minute per IP;
 - after **5 failed attempts for one reference within 15 minutes**, that reference answers `429` with `Retry-After` (failures from updates count too).
 
-An unknown reference and a wrong mobile number return the same `404`: "No event request matches that reference number and mobile number. Check both and try again."
+An unknown reference and a wrong mobile number return the same `404`: "No event suggestion matches that reference number and mobile number. Check both and try again."
 
 **Response fields:**
 - `reference_no`, `status`, `event_title`, `event_type`, `event_type_option`, `event_type_other`, `barangay`, `purpose`;
@@ -376,7 +378,7 @@ The requester's update while the request is **For Revision**. Multipart form dat
 | `documents[]` | Optional; existing plus new documents at most 3 |
 
 **Rules:**
-- `409` "This request is not waiting for your update." if the request is not For Revision.
+- `409` "This suggestion is not waiting for your update." if the request is not For Revision.
 - The end time must be after the start time, after merging with the stored request.
 - The duplicate rule (and its lock) applies when the title or date changes.
 
@@ -429,6 +431,10 @@ Full record for users who pass `ConcernPolicy::view`. Includes:
 - the human-confirmed decision: `category`, `category_id`, `office`, `classified_at`, `classified_by`, `classification_remarks`
 - `ai_recommendation`: the latest AI suggestion, or `null` when no analysis exists (see below)
 - `assignment`: the current assignment (`office`, `personnel`, `position`, `confirmed_by`, `assigned_at`), or `null`
+- `routing` (automatic routing, staff only): `null` until a person confirms the category; then `{ status, office, problem, message }`:
+  - `routed` with the office name;
+  - `missing` or `ambiguous` with the code (`ROUTING_MISSING`, `ROUTING_AMBIGUOUS`) and a staff explanation, from the latest internal routing entry;
+  - `not_routed` for a category confirmed before automatic routing existed (confirming again routes it).
 - `permissions` for the signed-in user:
   - `can_review` and `can_request_analysis`;
   - `can_start_work` and `can_resolve` (Phase 8): `true` only for the current assignee, when that step is next (see `POST /api/v1/staff/concerns/{concern}/status`)
@@ -460,14 +466,18 @@ Errors: `401`, `403`, `404` (including "The attachment file is not available." w
 
 The AI only suggests a **category**, chosen from the active categories. The office and personnel come from the configured routing rules (`RoutingConfigurationService`), never from the AI. Authorized personnel confirm or change the suggestion; the AI never classifies, assigns, approves, rejects, resolves, or closes a concern.
 
-**Analysis.** Each public submission queues one `ClassifyConcern` job after its transaction commits; the resident never waits for it. Each final outcome (`completed`, `failed`, or `invalid`) is stored once in `ai_classifications`. A `submitted` concern then moves to `for_review`, with the public history remark "Your concern is now under review." (interim wording pending LGU confirmation). No external AI provider is connected yet, so live analyses are recorded as `failed` / `not_configured`, and personnel classify manually.
+**Analysis.** Each public submission queues one `ClassifyConcern` job after its transaction commits; the resident never waits for it. Each final outcome (`completed`, `failed`, or `invalid`) is stored once in `ai_classifications`. A `submitted` concern then moves to `for_review`, with the public history remark "Your concern is now under review." (interim wording pending LGU confirmation). The Claude (Anthropic) classifier is used only when `AI_PROVIDER=anthropic`, `AI_API_KEY`, and `AI_EXTERNAL_CALLS_ENABLED=true` are set; external calls are off by default, and then live analyses are recorded as `failed` / `not_configured` and personnel classify manually. A Claude refusal is reported as `service_unavailable`.
 
 All three endpoints require a Sanctum session, an active account, and the `administrator` or `authorized_personnel` role (`ConcernPolicy::review`). Assigned Personnel and residents get `403`; signed-out requests get the JSON `401`. `POST` needs the CSRF header.
 
-#### `GET /api/v1/staff/concerns/{concern}/routing-options?category_id=`
-The configured destinations for this concern's barangay and the given **active** category: barangay-specific rules first, then municipality-wide ones, one entry per office. Each has `routing_id`, `scope`, `office { office_id, office_name, barangay_name }`, `default_personnel_id` (only when assignable), and `personnel[]` (`personnel_id`, `full_name`, `position`).
+**Automatic routing.** Every confirmation routes the concern by the **confirmed** category (never by the AI suggestion) through `RoutingConfigurationService::municipalDestination()`. Exactly one active municipality-wide rule with an active municipal office routes the category; none is `ROUTING_MISSING` and more than one is `ROUTING_AMBIGUOUS`. The routed office is stored in `concerns.office_id`, the concern stays `for_review`, and no assignment is created. Barangay-specific rules and barangay offices are never used.
 
-Personnel are listed only when the personnel record, its office, and its account are active, and the account role is `authorized_personnel` or `assigned_personnel`. An empty `destinations` list means no destination is configured; the category can still be confirmed. Errors: `422` (missing or inactive category).
+#### `GET /api/v1/staff/concerns/{concern}/routing-options?category_id=`
+Where a concern of the given **active** category is routed, using the same resolver as the review:
+- `routing`: `{ status, problem, message, office, candidates[] }`. `status` is `routed`, `missing`, or `ambiguous`; with a problem, `problem` is the code (`ROUTING_MISSING`, `ROUTING_AMBIGUOUS`), `message` a staff explanation, and `candidates` the competing offices.
+- `destinations`: the routed office only, as one entry with `routing_id`, `scope` (`all_barangays`), `office { office_id, office_name, barangay_name: null }`, `default_personnel_id` (a suggestion, only when assignable), and `personnel[]` (`personnel_id`, `full_name`, `position`); empty when routing is missing or ambiguous. The reviewer never chooses an office. The concern's barangay plays no part.
+
+Personnel are listed only when the personnel record, its office, and its account are active, and the account role is `authorized_personnel` or `assigned_personnel`. With no route, the category can still be confirmed, but no one can be assigned. Errors: `422` (missing or inactive category).
 
 #### `POST /api/v1/staff/concerns/{concern}/review`
 Saves the reviewer's decision. Body:
@@ -476,13 +486,15 @@ Saves the reviewer's decision. Body:
 |---|---|
 | `ai_id` | **required key**; the `ai_id` of the suggestion the reviewer saw, or `null` when there was none |
 | `category_id` | required; an active category |
-| `office_id` | with `personnel_id`; a usable routing destination for this category and the concern's barangay |
+| `office_id` | with `personnel_id`; must be the **routed office** of the confirmed category (any other office is `422`) |
 | `personnel_id` | with `office_id`; assignable personnel of that office |
 | `remarks` | up to 500 characters; **required when the decision differs from the AI suggestion** |
 
 - **Category only:** confirms the classification. The concern stays (or becomes) `for_review` and can be revised until it is assigned.
 - **With office and personnel:** also creates the initial `assignments` row and moves the concern to `assigned`, with the public history remark "Your concern has been assigned to the responsible office."
-- **What counts as different:** another category; an office the AI did not suggest; or other personnel when the AI suggested someone. Then `review_outcome` is `modified`; a match is `confirmed`. When there was no usable suggestion (no analysis, `failed`, `invalid`, or no category), remarks are optional and `review_outcome` stays `null`.
+- **Routing:** every decision routes the confirmed category (see above). Reclassifying before assignment routes again; an earlier office is cleared when the new category has no route. Missing or ambiguous routing adds one internal history entry beginning with the code (`ROUTING_MISSING: …`), not repeated while nothing changed.
+- **Confirm and assign with missing or ambiguous routing:** the category and the routing problem are saved (committed), the concern stays `for_review`, no one is assigned, and the response is `422` with `errors.office_id` explaining that routing must be resolved before assignment.
+- **What counts as different:** another category, or other personnel when the AI suggested someone. (Since automatic routing the reviewer does not choose the office, so the office is not compared.) Then `review_outcome` is `modified`; a match is `confirmed`. When there was no usable suggestion (no analysis, `failed`, `invalid`, or no category), remarks are optional and `review_outcome` stays `null`.
 - The decision is stored on the concern; on the AI row only `reviewed_by`, `reviewed_at`, and `review_outcome` are set. Each decision also adds an internal history entry.
 - Runs in one transaction with the concern row locked.
 
@@ -490,6 +502,8 @@ Saves the reviewer's decision. Body:
 - A concern has at most one current assignment. Besides the check under the concern lock, the database refuses a second one (migration M2); that refusal is answered with the same `409` and nothing is saved.
 - With an office and personnel, the office, the personnel record, and the reviewer's and assignee's accounts are locked and checked again under the lock. An account, membership, or office deactivated meanwhile is refused with the usual `422` message, for example "The selected personnel's account is not active."
 - A reviewer whose account was deactivated, or who lost the reviewer role, while the request ran gets `403` "Your account can no longer assign concerns." Nothing is saved.
+
+**Routing integrity:** with an office and personnel, the routing rule is locked and checked again; a rule deactivated or changed meanwhile gives `409` "The routing configuration for this category changed. Reload the concern and try again." An office that is inactive or became a barangay office is refused with `422`.
 
 Returns the updated concern detail. Errors: `409` when the concern is already assigned (or past review), or when `ai_id` is not the latest suggestion ("The AI suggestion for this concern has changed. Reload the concern to see the latest suggestion."); `422` for validation, with field messages such as "This office is not a configured routing destination for this category and barangay." or "Only personnel with an Authorized Personnel or Assigned Personnel account can be assigned."
 
@@ -574,7 +588,7 @@ Body: `{ "action", "remarks", "expected_history_id" }`. `expected_history_id` is
 
 **Responses:**
 - **`200`:** the updated detail. The decision is recorded with the reviewer and is visible to the requester **without the reviewer's name**.
-- **`409`** when the action is not allowed in the current status, or when a newer history entry exists ("This request changed since you opened it. Reload to see the latest.").
+- **`409`** when the action is not allowed in the current status, or when a newer history entry exists ("This event suggestion changed since you opened it. Reload to see the latest.").
 - **`422`** for an unknown action or missing remarks.
 
 The decision runs in a transaction with the request row locked.
@@ -724,20 +738,24 @@ Options for the configuration forms: `roles` (with `assignable`, true only for `
 |---|---|
 | `category_id` | required; active for new or changed links |
 | `office_id` | required; active for new or changed links |
-| `barangay_id` | `null` means the rule applies to **every barangay**. A barangay office may only use its own barangay. |
+| `barangay_id` | must be empty: rules apply to **every barangay**. A barangay scope is refused (`422`). |
 | `personnel_id` | optional default personnel; must be active, have an active account, and belong to the rule's office |
 | `notes` | optional, up to 255 characters |
 | `status` | `active` or `inactive` |
 
-- **Uniqueness:** one rule per category, office, and barangay scope, including the every-barangay case that MySQL's unique index does not cover.
-- **List filters:** `category_id`, `office_id`, `barangay` (`all` or a barangay ID), and `search`, which matches the category name or the office name.
-- **Response:** includes `scope`, `barangay.status`, `usable`, and `default_personnel.usable`. A rule is `usable` when the rule, its category, and its office are active and, for a barangay-scoped rule, its barangay is active. Municipality-wide rules have no barangay and are not affected by barangay status.
+- **Municipal offices only:** a barangay office is refused as a destination (`422`), also when an old rule pointing to one is reactivated.
+- **One active rule per category:** creating, activating, or moving a rule into a category that already has an active municipality-wide rule is refused (`422`, naming that rule). The check is repeated inside a transaction that locks the category row, so two administrators cannot both succeed. Deactivating a rule is always allowed.
+- **Uniqueness:** one rule per category and office (active or not), including the every-barangay case that MySQL's unique index does not cover.
+- **Legacy barangay-specific rules** (`legacy: true`): kept for review, never used for routing. Only `notes` and deactivation are accepted; reactivating them or changing their category, office, barangay, or default personnel is refused (`422`). Nothing is deleted.
+- **Default personnel:** only a suggestion shown to the reviewer; it never creates or changes an assignment.
+- **List filters:** `category_id`, `office_id`, `barangay` (`all` for municipality-wide rules, `legacy` for legacy barangay-specific rules, or a barangay ID), and `search`, which matches the category name or the office name.
+- **Response:** includes `scope`, `legacy`, `barangay.status`, `usable`, and `default_personnel.usable`. A rule is `usable` when it is active and municipality-wide and its category and its (municipal) office are active. Whether it routes also requires it to be the only one (see coverage).
 
 #### `GET /api/v1/admin/routing-destinations/coverage`
-One row per category: `all_barangay_rules`, `barangay_specific_rules`, and `covered`. Only usable rules count, so a rule scoped to an inactive barangay is not counted.
+One row per category: `routing_status` (`routed`, `missing`, `ambiguous`), `offices[]` (the routed office, or the competing ones), `assignable_personnel` (in the routed office; `null` when not routed), `legacy_barangay_rules` (active legacy rules to review), and, for older clients, `all_barangay_rules` (usable municipality-wide rules) and `covered` (true only when routed). The older `barangay_specific_rules` field was replaced by `legacy_barangay_rules`.
 
 #### `GET /api/v1/admin/routing-destinations/preview?category_id=&barangay_id=`
-A read-only list of the usable destinations for a concern with this category and barangay. Barangay-specific rules come first, then every-barangay rules. Without `barangay_id`, only municipality-wide rules are returned. Rules scoped to an inactive barangay are never returned. Each entry includes the default personnel when it is usable. Phase 6 will use the same logic.
+Where a concern of this category is routed, using the same resolver as the review: one entry when routed, none when routing is missing, and several when it is ambiguous (then nothing is routed). Entries are always municipality-wide (`scope` `all_barangays`) and never barangay offices. Each entry includes the default personnel when it is usable. `barangay_id` is still accepted and validated for older clients, but **ignored**: routing is the same for every barangay.
 
 #### Concern categories: `GET` / `POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/{category}`
 - **Fields:** `category_name` (2–120 characters, unique regardless of case), `description` (up to 255), `status`.
@@ -751,4 +769,4 @@ A read-only list of the usable destinations for a concern with this category and
 
 ## Planned (not yet implemented)
 
-Reassignment (out of scope for this release, decision D12), automatic routing and assignment, workload dashboards, and reports (Phase 8) will be documented here when they are built. See `REQUIREMENTS_SPECIFICATION.md`. No external AI provider endpoint and no notifications (email or SMS) exist.
+Reassignment (out of scope for this release, decision D12), automatic personnel assignment, workload dashboards, and reports (Phase 8) will be documented here when they are built. See `REQUIREMENTS_SPECIFICATION.md`. No external AI provider endpoint and no notifications (email or SMS) exist.

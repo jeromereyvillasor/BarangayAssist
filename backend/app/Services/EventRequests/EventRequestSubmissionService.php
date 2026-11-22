@@ -25,7 +25,7 @@ use Throwable;
  */
 class EventRequestSubmissionService
 {
-    public const RECEIVED_REMARK = 'Event request received through the BarangayAssist public portal.';
+    public const RECEIVED_REMARK = 'Event suggestion received through the BarangayAssist public portal.';
 
     private const MAX_REFERENCE_ATTEMPTS = 5;
 

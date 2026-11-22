@@ -106,12 +106,12 @@ export function EventRequestListPage() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
-        eyebrow="Event Requests"
-        title="Barangay event requests"
+        eyebrow="Event Suggestions"
+        title="Barangay event suggestions"
         description="Requests from residents and organizers, newest first. Every decision is recorded by authorized personnel; none is automatic."
       />
 
-      <form onSubmit={apply} className="mt-6 grid gap-4 border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_0.9fr_0.9fr_auto] lg:items-end" aria-label="Filter event requests">
+      <form onSubmit={apply} className="mt-6 grid gap-4 border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_0.9fr_0.9fr_auto] lg:items-end" aria-label="Filter event suggestions">
         <Field label="Reference or title" showOptional={false}>
           {(p) => <Input {...p} value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} placeholder="e.g. BA-E-2026 or clean-up" />}
         </Field>
@@ -153,7 +153,7 @@ export function EventRequestListPage() {
             checked={draft.awaiting_decision === '1'}
             onChange={(e) => setDraft({ ...draft, awaiting_decision: e.target.checked ? '1' : '' })}
           />
-          Only requests awaiting a decision (Submitted, For Review, or For Revision)
+          Only suggestions awaiting a decision (Submitted, For Review, or For Revision)
         </label>
         <div className="flex gap-2">
           <Button type="submit">Apply</Button>
@@ -166,7 +166,7 @@ export function EventRequestListPage() {
       </form>
 
       {error && (
-        <Alert tone="danger" title="The event request list could not be loaded." className="mt-6">
+        <Alert tone="danger" title="The event suggestion list could not be loaded." className="mt-6">
           <p>{error.message}</p>
           <Button variant="secondary" size="sm" className="mt-3" onClick={reload}>
             Try again
@@ -182,7 +182,7 @@ export function EventRequestListPage() {
             rowKey={(r) => r.event_request_id}
             loading={loading}
             onRowClick={(r) => navigate(`/staff/event-requests/${r.event_request_id}`)}
-            emptyMessage={hasFilters ? 'No event requests match these filters.' : 'No event requests have been submitted yet.'}
+            emptyMessage={hasFilters ? 'No event suggestions match these filters.' : 'No event suggestions have been submitted yet.'}
           />
           <div className="mt-4">
             <Pagination meta={data?.meta} onPage={goToPage} />

@@ -42,8 +42,8 @@ class ResubmitEventRequestRequest extends FormRequest
             'response_note.required' => 'Explain what you changed or answer the reviewer\'s request.',
             'response_note.min' => 'Write a response of at least 10 characters.',
             'response_note.max' => 'Keep the response under 1,000 characters.',
-            'barangay_id.prohibited' => 'The barangay of a request cannot be changed. Submit a new request instead.',
-            'organizer_name.prohibited' => 'The organizer of a request cannot be changed. Submit a new request instead.',
+            'barangay_id.prohibited' => 'The barangay of a suggestion cannot be changed. Submit a new suggestion instead.',
+            'organizer_name.prohibited' => 'The organizer of a suggestion cannot be changed. Submit a new suggestion instead.',
             ...EventRequestRules::messages(),
         ];
     }

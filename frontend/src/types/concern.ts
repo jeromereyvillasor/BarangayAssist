@@ -92,6 +92,11 @@ export interface StaffConcernDetail {
   classified_at: string | null
   classified_by: string | null
   classification_remarks: string | null
+  /**
+   * Automatic routing (staff only): null until a person confirms the category; then the
+   * routed office, or the recorded problem. not_routed: confirmed before automatic routing.
+   */
+  routing: { status: 'routed' | 'missing' | 'ambiguous' | 'not_routed'; office: string | null; problem: string | null; message: string | null } | null
   ai_recommendation: AiRecommendation | null
   assignment: {
     office: string | null
@@ -124,12 +129,23 @@ export interface StaffConcernDetail {
   }>
 }
 
-/** GET /api/v1/staff/concerns/{id}/routing-options — configured destinations for one category. */
+/**
+ * GET /api/v1/staff/concerns/{id}/routing-options: where a concern of this category is routed
+ * (the same municipal resolver as the review), and who can be assigned there. destinations has
+ * the routed office only, or nothing when routing is missing or ambiguous.
+ */
 export interface RoutingOptions {
   category_id: number
+  routing: {
+    status: 'routed' | 'missing' | 'ambiguous'
+    problem: string | null
+    message: string | null
+    office: { office_id: number; office_name: string | null } | null
+    candidates: Array<{ office_id: number; office_name: string | null }>
+  }
   destinations: Array<{
     routing_id: number
-    scope: 'all_barangays' | 'barangay'
+    scope: 'all_barangays'
     office: { office_id: number; office_name: string | null; barangay_name: string | null }
     default_personnel_id: number | null
     personnel: Array<{ personnel_id: number; full_name: string; position: string }>

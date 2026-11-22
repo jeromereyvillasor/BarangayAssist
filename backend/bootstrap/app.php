@@ -3,6 +3,7 @@
 use App\Http\Middleware\DeprecatedApiAlias;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureUserHasRole;
+use App\Http\Middleware\SecurityHeaders;
 use App\Support\ApiVersion;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -57,6 +58,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Marks every response served through the deprecated /api alias, including
         // rendered errors and unknown paths (global, so it runs even without a route).
         $middleware->append(DeprecatedApiAlias::class);
+
+        // Baseline security headers on every response (docs/SECURITY.md).
+        $middleware->append(SecurityHeaders::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
